@@ -766,7 +766,7 @@ class Reader:
         if any(RESERVED.search(normalized(x)) for x in parts[1:-1]):
             policy()
         if RESERVED.search(normalized(parts[-1])) and not (
-                source and self.transport == "official" and project_leaf(parts[-1])):
+                source and self.transport in ("official","home") and project_leaf(parts[-1])):
             policy()
         with self.item("/".join(parts[:-1]), True, changing=True) as fd:
             self.check_parent(fd, path)
@@ -1196,7 +1196,7 @@ class Reader:
                               permissions=[dict(name=x, writable=x in self.writable) for x in self.roots],
                               locations=[dict(name=x, writable=x in self.writable, locked=x in self.locked,
                                               volume=x in self.volumes) for x in self.roots],
-                              source_write_roots=[x for x in self.roots if self.transport=="official" and x in self.writable],
+                              source_write_roots=[x for x in self.roots if self.transport in ("official","home") and x in self.writable],
                               max_entries=PAGE, max_text_bytes=TEXT, max_binary_bytes=BINARY,
                               max_upload_bytes=MAX_UPLOAD, recovery_directory=RECOVERY)
             elif name=="mac_storage_capacity":

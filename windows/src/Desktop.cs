@@ -117,7 +117,7 @@ internal sealed class Approval:Surface {
         FormClosed+=(s,e)=>timer.Dispose();timer.Start();StartPosition=FormStartPosition.CenterParent;Finish();
     }
 }
-internal sealed class Dashboard:Surface {
+internal sealed partial class Dashboard:Surface {
     const int W=704;
     readonly TextBox tunnel,secret;
     readonly CheckBox remember,renew,reconnect;
@@ -207,6 +207,7 @@ internal sealed class Dashboard:Surface {
         Line(507,W);
         description=L("当前只读。要编辑文件，请在窗口顶部选择「完全读写」。",26,514,652,29,9.3f,true);
         latest=L("本机自检无需密钥，不会联网。",26,544,652,24,8.8f,false,sub);
+        centerButton=B("晴山管理中心",152,579,175,40,OpenCenter);
         B("连接说明",26,580,122,39,()=>Open(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Guide.txt")),Color.White);
         test=B("本机自检",341,579,129,40,Check);
         primary=B("连接 OpenAI",483,579,194,40,Toggle,teal,Color.White);
@@ -218,7 +219,7 @@ internal sealed class Dashboard:Surface {
         monitor.Tick+=(s,e)=>UpdateTransfer(connection==null?null:connection.CurrentCopy());
         Shown+=(s,e)=>{monitor.Start();AutoCheck();};
         FormClosed+=(s,e)=>monitor.Dispose();
-        edits.AddRange(new Control[]{tunnel,secret,remember,forget,choose,drives,clear,listed,read,write,reconnect,renew,test});
+        edits.AddRange(new Control[]{centerButton,tunnel,secret,remember,forget,choose,drives,clear,listed,read,write,reconnect,renew,test});
         FormClosing+=(s,e)=>{if(connection!=null)connection.Stop();};
         Shown+=(s,e)=>{
             try{var pair=LocalOptions.Load();if(pair!=null){tunnel.Text=pair[0];secret.Text=pair[1];remember.Checked=true;}}
@@ -230,6 +231,7 @@ internal sealed class Dashboard:Surface {
         bool show=view!=null;
         transferText.Visible=transfer.Visible=holdTask.Visible=endTask.Visible=show;
         test.Visible=latest.Visible=description.Visible=!show;
+        centerButton.Visible=!show;
         if(!show){currentCopy=null;return;}
         currentCopy=(string)view["job_id"];
         bool stopping=Object.Equals(Json.Get(view,"cancel_requested"),true);

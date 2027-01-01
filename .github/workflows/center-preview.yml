@@ -1,0 +1,88 @@
+name: Center desktop preview
+on:
+  push:
+    branches: [preview/center-desktop-5-8]
+permissions:
+  contents: read
+concurrency:
+  group: qingshan-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: /usr/bin/python3 -IB tests/test_sources.py
+      - run: /usr/bin/python3 -IB tests/test_projects.py --mac
+      - run: /usr/bin/python3 -IB tests/test_link.py --mac
+      - run: /usr/bin/python3 -IB tests/test_center.py
+      - run: /usr/bin/python3 -IB macos/tests/test_home_link.py
+      - run: bash macos/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Qingshan-Center-Mac-preview
+          path: macos/dist/*.pkg
+          if-no-files-found: error
+  native-windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Exercise file and project operations on NTFS
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+          $compiler = Join-Path $vs 'MSBuild\Current\Bin\Roslyn\csc.exe'
+          $refs = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
+          New-Item -ItemType Directory -Force build | Out-Null
+          $files = (Get-ChildItem src\*.cs,test\*.cs).FullName
+          & $compiler /nologo /codepage:65001 /langversion:6 /platform:anycpu /target:exe /main:Qingshan.Suite /out:build/Test.exe "/lib:$refs" /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.Xml.Linq.dll /resource:Mark.png,Mark.png @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\build\Test.exe link-tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -IB ../tests/test_link.py --windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -IB ../tests/test_projects.py --windows
+  pc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up toolchain
+        run: |
+          # Download only before installation so a timeout cannot interrupt dpkg.
+          packages=(mono-devel libgdiplus imagemagick nsis xvfb xauth fonts-wqy-zenhei p7zip-full python3-venv)
+          fetch_packages() {
+            sudo timeout 80s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=18 update -qq &&
+              sudo timeout 130s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=18 -y --download-only install "${packages[@]}"
+          }
+          if ! fetch_packages; then
+            echo 'Retrying with the primary signed Ubuntu archive'
+            for src in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+              if [[ -f "$src" ]]; then
+                sudo sed -Ei 's@https?://azure[.]archive[.]ubuntu[.]com/ubuntu@https://archive.ubuntu.com/ubuntu@g' "$src"
+              fi
+            done
+            fetch_packages
+          fi
+          sudo apt-get -y --no-download install "${packages[@]}"
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/office"
+          "$RUNNER_TEMP/office/bin/pip" install --disable-pip-version-check python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 xlsxwriter==3.2.5
+      - name: Test and build
+        run: |
+          export PATH="$RUNNER_TEMP/office/bin:/usr/bin:$PATH"
+          bash tests/verify.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Qingshan-Center-Windows-preview
+          path: windows/dist/*-Setup.exe
+          if-no-files-found: error

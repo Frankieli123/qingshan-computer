@@ -102,7 +102,7 @@ internal sealed class LinkHealth {
     static readonly int[] Delays={2,5,10,20,40,60};
     internal static int Delay(int attempt){return Delays[Math.Min(attempt,Delays.Length-1)];}
 }
-internal sealed class Connection {
+internal sealed partial class Connection {
     [DllImport("kernel32.dll")]static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out uint pid);
     [DllImport("kernel32.dll")]static extern void GetNativeSystemInfo(IntPtr info);
     internal static string Architecture {

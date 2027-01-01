@@ -8,6 +8,7 @@ namespace Qingshan {
 internal static class Suite {
     static void Assert(bool yes,string why){if(!yes)throw new Exception(why);}
     static void LinkChecks(){
+        CenterTests.Run();
         var monitor=new LinkHealth(true);
         Assert(monitor.Observe(false,1)==LinkHealth.Change.Waiting&&!monitor.Ready,"wait for confirmation");
         Assert(monitor.Observe(true,2)==LinkHealth.Change.Online&&monitor.Ready,"initial response");

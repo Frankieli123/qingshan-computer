@@ -140,6 +140,10 @@ class Session:
         self.python=python
         self.check_only=cfg.get("check",False)
         self.backup=cfg.get("backup",False)
+        self.home=cfg.get("home")
+        if self.home is not None:
+            require(type(self.home) is dict and not self.check_only and not self.backup
+                    and not cfg.get("key") and not cfg.get("tunnel_id"))
         self.write_test=cfg.get("write_test",False)
         if self.backup and not self.check_only:
             self.backup_host=cfg.get("backup_host","").lower()
@@ -197,7 +201,7 @@ class Session:
             self.note+="其中 %d 个位置受磁盘权限限制，仅可读取。" % readonly
         self.secret=None
         self.client=None
-        if not self.check_only and not self.backup:
+        if not self.check_only and not self.backup and self.home is None:
             self.tunnel=cfg.get("tunnel_id","")
             require(isinstance(self.tunnel,str) and re.fullmatch(r"tunnel_[0-9a-f]{32}",self.tunnel),"请核对本机专用 Tunnel ID。")
             value=cfg.get("key")
@@ -262,7 +266,7 @@ class Lease:
             shutil.copyfile(HERE/part,folder/part)
         session.inspect()
         data=dict(owner=os.getpid(),until=session.until,renew=session.renew,
-                  session_id=os.urandom(16).hex(),route="backup" if session.backup else "selfcheck" if session.check_only else "official",
+                  session_id=os.urandom(16).hex(),route="backup" if session.backup else "selfcheck" if session.check_only else "home" if session.home is not None else "official",
                   all_mac=session.all_mac,roots=session.roots)
         payload=json.dumps(data,ensure_ascii=False,separators=(",",":")).encode("utf-8")
         require(len(payload)<=MAX_CONFIG,"授权设置超过 900 KiB，请缩短路径并重新选择。")
@@ -387,6 +391,14 @@ class LocalReader:
     def call(self,tool,args):
         require(tool in ("mac_status","mac_list","mac_read") and self.scope.active())
         reply=self.request("tools/call",dict(name=tool,arguments=args))
+        return json.loads(reply["content"][0]["text"])
+    def home_file(self,action,args):
+        session=self.scope.session
+        require(session.home is not None and not session.backup and not session.check_only
+                and self.scope.active() and action in ("list","read","write","mkdir","move","delete","restore")
+                and (action in ("list","read") or session.home.get("writable") is True))
+        session.inspect()
+        reply=self.request("tools/call",dict(name="mac_"+action,arguments=args))
         return json.loads(reply["content"][0]["text"])
     def test_create(self,tool,args):
         # Separate from call(), which is also handed to the read-only backup.
@@ -751,6 +763,22 @@ def hangzhou(session):
             mod.interrupt()
             thread.join(timeout=2)
 
+def home_share(session):
+    spec=importlib.util.spec_from_file_location("qs_home_link",HERE/"home_link.py")
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    while True:
+        try:
+            session.inspect()
+            with lease(session) as scope, LocalReader(scope) as reader:
+                mod.share(session.home,session,scope,reader,emit)
+            return
+        except Wake:
+            require(session.reconnect,"Mac 从睡眠中恢复，自动重连已关闭。")
+            emit("retry","Mac 已唤醒，正在核对上次授权的位置。")
+        except (mod.Invalid,KeyError,ValueError,TypeError):
+            raise Notice("请核对管理中心地址、HTTPS 证书与配对状态。未自动切换线路。") from None
+
 def run(python,cfg):
     session=Session(python,cfg)
     cfg.clear()
@@ -779,6 +807,9 @@ def run(python,cfg):
                     if not checked:
                         raise Notice("文件服务正常，本机确认框自检未通过。请检查应用是否完整。")
                 emit("checked","本机自检通过，文件权限和管理组件已核对。"+session.note)
+                return
+            if session.home is not None:
+                home_share(session)
                 return
             official(session)
     raise Stopped()

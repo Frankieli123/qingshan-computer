@@ -4,17 +4,17 @@ import Security
 import ServiceManagement
 
 enum Vault {
-    static var query:[String:Any] {
-        [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"QingshanComputer.LocalRuntime",kSecAttrAccount as String:"current"]
+    static func query(_ center:Bool)->[String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:(center ? "QingshanComputer.HomeDevice" : "QingshanComputer.LocalRuntime"),kSecAttrAccount as String:"current"]
     }
-    static func get() -> String? {
-        var req=query;req[kSecReturnData as String]=true
+    static func get(center:Bool=false) -> String? {
+        var req=query(center);req[kSecReturnData as String]=true
         var result:CFTypeRef?
         guard SecItemCopyMatching(req as CFDictionary,&result)==errSecSuccess,let data=result as? Data else{return nil}
         return String(data:data,encoding:.utf8)
     }
-    static func store(_ value:String)->Bool {
-        var q=query
+    static func store(_ value:String,center:Bool=false)->Bool {
+        var q=query(center)
         let replacement=[kSecValueData as String:Data(value.utf8)]
         let status=SecItemUpdate(q as CFDictionary,replacement as CFDictionary)
         if status==errSecSuccess{return true}
@@ -23,8 +23,8 @@ enum Vault {
         q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(q as CFDictionary,nil)==errSecSuccess
     }
-    static func erase()->Bool {
-        let status=SecItemDelete(query as CFDictionary)
+    static func erase(center:Bool=false)->Bool {
+        let status=SecItemDelete(query(center) as CFDictionary)
         return status==errSecSuccess || status==errSecItemNotFound
     }
 }
@@ -41,6 +41,22 @@ enum Local {
         child.environment=["PATH":"/usr/bin:/bin","HOME":NSHomeDirectory(),"TMPDIR":NSTemporaryDirectory()]
         child.standardError=FileHandle.nullDevice
         return child
+    }
+    // One explicit user action per child. No credentials in process arguments.
+    static func centerRequest(_ request:Row) throws -> Row {
+        let proc=try process("home_link")
+        let input=Pipe(),output=Pipe()
+        proc.standardInput=input;proc.standardOutput=output
+        let bytes=try JSONSerialization.data(withJSONObject:request)
+        guard bytes.count<4096 else{throw CocoaError(.fileReadCorruptFile)}
+        try proc.run()
+        try input.fileHandleForWriting.write(contentsOf:bytes)
+        try input.fileHandleForWriting.close()
+        let response=output.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        guard proc.terminationStatus==0,let data=try JSONSerialization.jsonObject(with:response) as? Row,
+              data["ok"] as? Bool == true else{throw CocoaError(.fileReadCorruptFile)}
+        return data
     }
     static func preview(_ manual:[String]?,write:Bool,restore:[Row]?=nil) throws->Row {
         let props:[URLResourceKey]=[.volumeIsLocalKey,.volumeIsReadOnlyKey,.volumeUUIDStringKey]
@@ -70,6 +86,86 @@ enum Local {
     @Published var secret=""
     @Published var remember=UserDefaults.standard.bool(forKey:"qRemember")
     @Published var backup=false
+    @Published var center=false
+    @Published var origin=""
+    @Published var pairCode=""
+    @Published var boundLabel=""
+    @Published var boundWrite=false
+    var centerBound:Bool {!boundLabel.isEmpty}
+    var centerReadOnly:Bool {center && centerBound && !boundWrite}
+    var effectiveWrite:Bool {write && !backup && !centerReadOnly}
+    func savedCenter()->Row? {
+        guard let raw=Vault.get(center:true),
+              let data=(try? JSONSerialization.jsonObject(with:Data(raw.utf8))) as? Row,
+              data["origin"] is String,data["binding"] is String,data["id"] is String,
+              data["label"] is String,data["writable"] is Bool else{return nil}
+        return data
+    }
+    func route(_ value:Int) {
+        guard !active && !selecting else{return}
+        backup=value==1;center=value==2;pairCode=""
+        if center {
+            if let saved=savedCenter() {
+                origin=saved["origin"] as? String ?? ""
+                boundLabel=saved["label"] as? String ?? ""
+                boundWrite=saved["writable"] as? Bool == true
+                if !boundWrite {write=false}
+                status="已绑定。请核对本次共享位置和读写权限。"
+            }else{
+                boundLabel="";boundWrite=false
+                status="请填写可信的私有 HTTPS 地址和管理网页生成的配对码。"
+            }
+        }
+    }
+    func bindCenter(){
+        guard center && !active && !selecting && !centerBound else{return}
+        let address=origin.trimmingCharacters(in:.whitespacesAndNewlines)
+        let code=pairCode.trimmingCharacters(in:.whitespacesAndNewlines).uppercased()
+        guard address.hasPrefix("https://"),
+              code.range(of:#"\A[0-9A-F]{24}\z"#,options:.regularExpression) != nil
+              else{status="请检查 HTTPS 地址和 24 位配对码。";return}
+        guard Vault.get(center:true)==nil else{route(2);return}
+        selecting=true;pairCode="";status="正在绑定管理中心…"
+        Task {
+            defer {selecting=false}
+            do {
+                var saved=try await Task.detached {
+                    try Local.centerRequest(["op":"bind","origin":address,"code":code])
+                }.value
+                saved.removeValue(forKey:"ok")
+                saved["origin"]=address
+                let data=try JSONSerialization.data(withJSONObject:saved)
+                guard let value=String(data:data,encoding:.utf8),Vault.store(value,center:true) else{
+                    status="钥匙串保存失败，请在管理网页解除本次绑定。";return
+                }
+                origin=address
+                boundLabel=saved["label"] as? String ?? ""
+                boundWrite=saved["writable"] as? Bool == true
+                write=false
+                status="已绑定此 Mac。连接前请核对共享位置，绑定本身不会共享文件。"
+            }catch{status="绑定未确认。请核对地址、证书和配对码，并在管理网页检查绑定状态。"}
+        }
+    }
+    func forgetCenter(){
+        guard center && !active && !selecting && centerBound else{return}
+        let alert=NSAlert()
+        alert.messageText="解除管理中心绑定？"
+        alert.informativeText="将通知管理中心并删除本机钥匙串中的绑定。下次需要重新配对。"
+        alert.addButton(withTitle:"取消");alert.addButton(withTitle:"解除绑定")
+        guard alert.runModal() == .alertSecondButtonReturn else{return}
+        guard let saved=savedCenter(),let address=saved["origin"] as? String,
+              let key=saved["binding"] as? String else{status="钥匙串未允许读取，请在管理网页核对绑定。";return}
+        selecting=true;status="正在解绑…"
+        Task {
+            defer {selecting=false}
+            let result=try? await Task.detached {
+                try Local.centerRequest(["op":"forget","origin":address,"binding":key])
+            }.value
+            guard Vault.erase(center:true) else{status="请在钥匙串和管理网页核对绑定。";return}
+            boundLabel="";boundWrite=false;origin="";pairCode="";write=false
+            status=result != nil ? "已解除绑定。" : "已移除本机绑定。管理中心未确认，请在网页手动解绑。"
+        }
+    }
     @Published var domain=UserDefaults.standard.string(forKey:"qBackup") ?? ""
     @Published var write=false
     @Published var renew=false
@@ -89,7 +185,7 @@ enum Local {
     @Published var rememberChoices=UserDefaults.standard.bool(forKey:"qRememberChoices") {
         didSet {
             UserDefaults.standard.set(rememberChoices,forKey:"qRememberChoices")
-            if !rememberChoices {Choices.clear()}
+            if !rememberChoices {Choices.clear();UserDefaults.standard.removeObject(forKey:"qHomeRoute")}
         }
     }
     @Published var login=SMAppService.mainApp.status
@@ -110,6 +206,7 @@ enum Local {
     }
     func clearSelection(){
         Choices.clear()
+        UserDefaults.standard.removeObject(forKey:"qHomeRoute")
         roots=[];full=false;write=false;renew=false
         status="已清空共享位置和保存的选择。"
     }
@@ -129,6 +226,10 @@ enum Local {
                 backup=saved["backup"] as? Bool == true
                 write = !backup && saved["write"] as? Bool == true
                 renew = !backup && saved["renew"] as? Bool == true
+                if UserDefaults.standard.bool(forKey:"qHomeRoute") {
+                    selecting=false
+                    route(2)
+                }
                 status="已恢复上次的 \(fresh.count) 个位置。核对清单并确认连接后才会共享。"
             } catch {status="未能核对上次的位置。请重新选择，当前未共享。"}
         }
@@ -151,7 +252,7 @@ enum Local {
         }
         selecting=true
         status="核对权限和挂载状态…"
-        let paths=manual,allowed=write && !backup
+        let paths=manual,allowed=effectiveWrite
         Task {
             defer {selecting=false}
             do {
@@ -176,11 +277,16 @@ enum Local {
     func launch(check:Bool){
         guard !active && !selecting && !preparingInstall && !roots.isEmpty else{return}
         var rows=roots
-        for i in rows.indices{rows[i]["writable"]=write && !backup && rows[i]["locked"] as? Bool != true}
-        let route=backup ? domain : "OpenAI · "+String(tunnel.suffix(6))
+        for i in rows.indices{rows[i]["writable"]=effectiveWrite && rows[i]["locked"] as? Bool != true}
+        let route=center ? origin+" · "+boundLabel : (backup ? domain : "OpenAI · "+String(tunnel.suffix(6)))
         var config:Row=["check":check,"roots":rows,"renew":renew && !backup,"all_mac":full,"backup":backup && !check,"reconnect":reconnect && !backup]
         if !check {
-            if backup {
+            if center {
+                guard centerBound,let saved=savedCenter(),saved["origin"] as? String == origin,
+                      saved["label"] as? String == boundLabel,saved["writable"] as? Bool == boundWrite
+                      else{status="请先在本机绑定管理中心。";return}
+                config["home"]=saved
+            }else if backup {
                 guard !domain.isEmpty else{status="请填写自有只读备用服务域名。";return}
                 config["backup_host"]=domain
             }else {
@@ -191,7 +297,7 @@ enum Local {
             }
             let alert=NSAlert()
             alert.messageText="允许本次共享 \(rows.count) 个位置？"
-            let access=write && !backup ? "可直接修改普通文件、源码和扩展清单。重新加载扩展后，修改可能生效。" : "仅读取普通文件。"
+            let access=effectiveWrite ? "可直接修改普通文件、源码和扩展清单。重新加载扩展后，修改可能生效。" : "仅读取普通文件。"
             let duration=renew && !backup ? "应用运行期间自动续期。" : "最长 24 小时。"
             let closing=keep ? "关闭窗口后仍共享。请从菜单栏停止或退出。" : "关闭窗口即停止共享。"
             let retry = !backup && reconnect ? "断线时仅重连本次位置。" : ""
@@ -203,7 +309,7 @@ enum Local {
             scroll.documentView=list;scroll.hasVerticalScroller=true;alert.accessoryView=scroll
             alert.addButton(withTitle:"取消");alert.addButton(withTitle:"开始共享")
             guard alert.runModal() == .alertSecondButtonReturn else{return}
-            if !backup {
+            if !backup && !center {
                 if remember{
                     guard Vault.store(secret) else{status="钥匙串拒绝保存。请核对权限或取消勾选保存。";return}
                     UserDefaults.standard.set(tunnel,forKey:"qTunnel")
@@ -212,7 +318,7 @@ enum Local {
                     UserDefaults.standard.removeObject(forKey:"qTunnel")
                 }
                 UserDefaults.standard.set(remember,forKey:"qRemember")
-            } else {UserDefaults.standard.set(domain,forKey:"qBackup")}
+            } else if backup {UserDefaults.standard.set(domain,forKey:"qBackup")}
         }
         do{
             var bytes=try JSONSerialization.data(withJSONObject:config)
@@ -225,7 +331,7 @@ enum Local {
             generation+=1
             let ticket=generation
             phase=check ? "自检中":"连接中";status="正在核对授权位置…"
-            if !check && remember && !backup{secret=""}
+            if !check && remember && !backup && !center{secret=""}
             DispatchQueue.global(qos:.userInitiated).async { [weak self,bytes] in
                 do{try input.fileHandleForWriting.write(contentsOf:bytes)}
                 catch{try? input.fileHandleForWriting.close()}
@@ -245,7 +351,8 @@ enum Local {
                                 owner.status=msg
                                 owner.phase=ShareState.phase(state,current:owner.phase)
                                 if !check && (state=="ready" || state=="connected") && owner.rememberChoices {
-                                    Choices.store(owner.roots,all:owner.full,write:owner.write,renew:owner.renew,backup:owner.backup)
+                                    Choices.store(owner.roots,all:owner.full,write:owner.effectiveWrite,renew:owner.renew,backup:owner.backup)
+                                    UserDefaults.standard.set(owner.center,forKey:"qHomeRoute")
                                 }
                             }
                         }
@@ -299,23 +406,26 @@ struct ControlPanel:View {
             Group{
                 HStack(spacing:12){
                     Text("访问权限").font(.headline)
-                    Picker("访问权限",selection:Binding(get:{pc.write && !pc.backup},set:{pc.write=$0})){
+                    Picker("访问权限",selection:Binding(get:{pc.effectiveWrite},set:{pc.write=$0})){
                         Text("只读").tag(false)
                         Text("完全读写").tag(true)
                     }.pickerStyle(.segmented).labelsHidden().frame(width:196)
-                    .help("完全读写（含源码和扩展清单）")
+                    .disabled(pc.centerReadOnly).help("完全读写（含源码和扩展清单）")
                     Spacer()
                     Toggle("自动续期",isOn:$pc.renew)
                 }.disabled(pc.backup)
                 HStack{
                     Text("连接线路").font(.headline)
                     Spacer()
-                    Picker("",selection:$pc.backup){
-                        Text("OpenAI 官方").tag(false)
-                        Text("自有只读备用").tag(true)
-                    }.frame(width:192)
+                    Picker("",selection:Binding(get:{pc.center ? 2 : (pc.backup ? 1 : 0)},set:{pc.route($0)})){
+                        Text("晴山管理中心").tag(2)
+                        Text("OpenAI 官方").tag(0)
+                        Text("自有只读备用").tag(1)
+                    }.frame(width:213)
                 }
-                if pc.backup {
+                if pc.center {
+                    centerFields
+                }else if pc.backup {
                     TextField("自己的备用服务域名，不含路径",text:$pc.domain)
                     Text("备用仅支持只读，不发送 OpenAI 密钥。").foregroundStyle(.secondary)
                 }else{
@@ -334,7 +444,7 @@ struct ControlPanel:View {
                     HStack{
                         Text(pc.roots[i]["path"] as? String ?? "").lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Text(pc.write && !pc.backup && pc.roots[i]["locked"] as? Bool != true ? "读写" : "只读").foregroundStyle(.secondary)
+                        Text(pc.effectiveWrite && pc.roots[i]["locked"] as? Bool != true ? "读写" : "只读").foregroundStyle(.secondary)
                     }
                 }.frame(minHeight:70,maxHeight:108).listStyle(.bordered)
 
@@ -346,14 +456,33 @@ struct ControlPanel:View {
             }
             Text(pc.status).font(.callout).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
             HStack{
-                Link("管理隧道",destination:URL(string:"https://platform.openai.com/settings/organization/tunnels")!)
+                if !pc.center {Link("管理隧道",destination:URL(string:"https://platform.openai.com/settings/organization/tunnels")!)}
                 Spacer()
                 Button("本机自检"){pc.launch(check:true)}.disabled(pc.active || pc.selecting || pc.roots.isEmpty)
-                Button(pc.active ? "停止共享" : pc.backup ? "连接备用" : "连接 OpenAI"){
+                Button(pc.active ? "停止共享" : pc.center ? "连接管理中心" : pc.backup ? "连接备用" : "连接 OpenAI"){
                     if pc.active{pc.stop()}else{pc.launch(check:false)}
-                }.buttonStyle(.borderedProminent).disabled(pc.selecting || pc.roots.isEmpty)
+                }.buttonStyle(.borderedProminent).disabled(pc.selecting || pc.roots.isEmpty || (pc.center && !pc.centerBound))
             }.controlSize(.large)
         }.textFieldStyle(.roundedBorder)
+    }
+    @ViewBuilder var centerFields:some View {
+        if pc.centerBound {
+            HStack {
+                Label(pc.boundLabel,systemImage:"link").lineLimit(1)
+                Text(pc.boundWrite ? "可申请读写" : "只读绑定").foregroundStyle(.secondary)
+                Spacer()
+                Button("解除绑定"){pc.forgetCenter()}.buttonStyle(.link)
+            }
+            Text(pc.origin).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            Text("停止共享保留绑定。管理网页可随时解绑。").font(.callout).foregroundStyle(.secondary)
+        }else{
+            TextField("私有管理地址  https://",text:$pc.origin)
+            HStack {
+                SecureField("一次性配对码",text:$pc.pairCode)
+                Button("绑定此 Mac"){pc.bindCenter()}.disabled(pc.pairCode.isEmpty || pc.origin.isEmpty)
+            }
+            Text("仅在这台 Mac 的钥匙串保存绑定。").font(.callout).foregroundStyle(.secondary)
+        }
     }
     var settings: some View {
         VStack(alignment:.leading,spacing:15){
@@ -377,7 +506,7 @@ struct ControlPanel:View {
                 Toggle("记住本次确认的位置、线路和权限选项",isOn:$pc.rememberChoices)
                 Text("连接成功后在本机保存。下次打开会重新核对位置，不会加入新磁盘。关闭选项即清除这份记录。密钥仅由钥匙串开关管理。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Toggle("OpenAI 连接中断时自动重连",isOn:$pc.reconnect)
+                Toggle("管理中心或 OpenAI 断线时自动重连",isOn:$pc.reconnect)
                 Text("仅在本次授权有效时重试。手动停止、退出应用、授权到期或目录变化后不会恢复共享。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }.disabled(pc.active || pc.selecting)
@@ -486,7 +615,7 @@ private struct MenuControls:View {
     var body:some View {
         Text("晴山文件连接 · "+pc.phase)
         if pc.active {
-            Text("已选 \(pc.roots.count) 个位置 · "+(pc.write && !pc.backup ? "含读写授权" : "只读"))
+            Text("已选 \(pc.roots.count) 个位置 · "+(pc.effectiveWrite ? "含读写授权" : "只读"))
             Button(pc.checking ? "停止自检":"停止共享"){pc.stop()}.disabled(pc.phase=="正在停止")
         }
         Divider()

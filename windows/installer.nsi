@@ -121,6 +121,7 @@ Function un.onInit
   !insertmacro Plain "$LOCALAPPDATA\Qingshan"
   !insertmacro Plain "$LOCALAPPDATA\Qingshan\Settings"
   !insertmacro Plain "$LOCALAPPDATA\Qingshan\Settings\tunnel.dat"
+  !insertmacro Plain "$LOCALAPPDATA\Qingshan\Settings\center.dat"
 FunctionEnd
 
 Function Launch
@@ -182,6 +183,8 @@ Section "Uninstall"
   Delete "$INSTDIR\Guide.txt"
   IfFileExists "$LOCALAPPDATA\Qingshan\Settings\tunnel.dat" 0 +2
     Delete "$LOCALAPPDATA\Qingshan\Settings\tunnel.dat"
+  IfFileExists "$LOCALAPPDATA\Qingshan\Settings\center.dat" 0 +2
+    Delete "$LOCALAPPDATA\Qingshan\Settings\center.dat"
   ${If} ${Errors}
     MessageBox MB_OK|MB_ICONSTOP "部分文件无法移除。请关闭相关程序后重试卸载。" /SD IDOK
     Abort
