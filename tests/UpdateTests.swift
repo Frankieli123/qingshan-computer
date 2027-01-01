@@ -51,11 +51,11 @@ import CryptoKit
         func parse() throws -> ReleaseInfo { try ReleaseInfo.parse(JSONSerialization.data(withJSONObject:release)) }
         let info=try parse()
         let blocked:Feed.Response = .failure(UpgradeError.http(403))
-        let limited:Feed.Response = .failure(UpgradeError.http(429))
+        let rateLimit:Feed.Response = .failure(UpgradeError.http(429))
         let slow:Feed.Response = .failure(URLError(.timedOut))
         let pages=try Feed.choose([blocked,.success(info),slow])
         precondition(pages.0.version=="4.10.0" && pages.1.contains("更新中心") && pages.1.contains("403"))
-        let raw=try Feed.choose([limited,slow,.success(info)])
+        let raw=try Feed.choose([rateLimit,slow,.success(info)])
         precondition(raw.1.contains("备用清单") && raw.1.contains("429"))
         let older=ReleaseInfo(version:"4.9.0",sha:info.sha,name:info.name,url:info.url,size:3)
         let newest=try Feed.choose([.success(older),.success(info),slow])
@@ -63,7 +63,7 @@ import CryptoKit
         let conflict=ReleaseInfo(version:info.version,sha:info.sha,name:info.name,url:info.url,size:4)
         do {_=try Feed.choose([.success(info),.success(conflict),slow]);fatalError("digest conflict")}
         catch UpgradeError.conflict {}
-        do {_=try Feed.choose([blocked,limited,slow]);fatalError("all offline")}
+        do {_=try Feed.choose([blocked,rateLimit,slow]);fatalError("all offline")}
         catch UpgradeError.unavailable(let message) {
             precondition(message.contains("403") && message.contains("429") && message.contains("超时"))
         }
