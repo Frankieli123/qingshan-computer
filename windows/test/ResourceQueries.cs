@@ -17,6 +17,25 @@ internal static class ResourceQueries {
         Assert(Object.Equals(reply["ok"],false)&&!Json.Str(reply).Contains("EXCLUDED"),"reject without raw output");
     }
     internal static void Run(){
+        var expanded=new ResourceSet("ali_core|测试 A|dev|cn-hangzhou|i-demo|http://127.0.0.1:8088/accounts/123/id/sample/mcp\ntc_account|测试 B|dev|ap-shanghai||\nssh_workspace|测试 C|workbox|||/srv/qingshan");
+        var tools=expanded.Tools();
+        Assert(tools.Length==61&&tools.Select(i=>i["name"]).Distinct().Count()==61,"all 60 and list");
+        Assert(tools.Count(t=>!(bool)((Map)t["annotations"])["readOnlyHint"])==22,"review gates");
+        var prows=(Map[])expanded.Invoke("center-list",new Map())["resources"];
+        int prompts=0;
+        Func<string,Map,Func<bool>,string> refuse=(n,p,live)=>{prompts++;return "cancel";};
+        var change=Json.Obj("resource_id",prows[1]["id"],"region","ap-shanghai","instanceId","ins-demo");
+        Denied(expanded.Dispatch("cvm_start",change,()=>false,refuse));
+        Assert(prompts==0,"no prompt after revocation");
+        Denied(expanded.Dispatch("cvm_start",change,()=>true,refuse));
+        Assert(prompts==1,"no CLI without approval");
+        change["resource_id"]=prows[0]["id"];
+        Denied(expanded.Dispatch("cvm_start",change,()=>true,refuse));
+        Assert(prompts==1,"account mismatch");
+        Assert(((Map[])expanded.Dispatch("list_profiles",new Map(),()=>true,null)["profiles"]).Length==1,"SSH profiles");
+        Denied(expanded.Dispatch("fs_write",Json.Obj("target_id",prows[2]["id"],"path","test.txt","content","hello","expected_sha256","new"),()=>true,refuse));
+        Assert(prompts==2,"SSH review");
+        Console.WriteLine("PASS 60 account and SSH tools, 22 sensitive, no-dispatch on cancel or stale session");
         var set=new ResourceSet(Spec);
         Assert(set.Count==3&&set.Tools().Length==4,"three selected provider types");
         var listing=set.Invoke("center-list",new Map());

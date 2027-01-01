@@ -38,25 +38,32 @@ struct ResourceTarget:Codable,Equatable {
     let profile:String
     let region:String
     let instance:String
+    var extra:String? = nil
     var provider:String {
         switch type {
+        case "ali_core":return "阿里云 Core"
+        case "tc_account":return "腾讯云账号"
+        case "ssh_workspace":return "SSH 工作区"
         case "ali":return "阿里云 ECS"
         case "tencent":return "腾讯云 CVM"
         default:return "SSH"
         }
     }
     var detail:String {
-        type=="ssh" ? "\(provider) · \(profile) · uptime" : "\(provider) · \(profile) · \(region) · \(instance)"
+        if let more=extra {return [provider,profile,region,instance,more].filter{!$0.isEmpty}.joined(separator:" · ")}
+        return type=="ssh" ? "\(provider) · \(profile) · uptime" : "\(provider) · \(profile) · \(region) · \(instance)"
     }
     var row:[String:String] {
-        ["type":type,"label":label,"profile":profile,"region":region,"instance":instance]
+        var vals=["type":type,"label":label,"profile":profile,"region":region,"instance":instance]
+        if let more=extra {vals["extra"]=more}
+        return vals
     }
     private func matches(_ text:String,_ expression:String)->Bool {
         text.range(of:expression,options:.regularExpression) != nil
     }
     func invalid(in prior:[ResourceTarget])->String? {
         guard prior.count<32 else{return "一个会话最多添加 32 项。"}
-        guard ["ali","tencent","ssh"].contains(type) else{return "请选择服务。"}
+        guard ["ali","tencent","ssh","ali_core","tc_account","ssh_workspace"].contains(type) else{return "请选择服务。"}
         guard matches(label,#"\A[\u4E00-\u9FFFA-Za-z0-9._ -]{1,32}\z"#),
               label==label.trimmingCharacters(in:.whitespaces),!label.isEmpty else {
             return "名称可用中文、英文、数字、空格、点、下划线和短横线，最长 32 字。"
@@ -65,14 +72,20 @@ struct ResourceTarget:Codable,Equatable {
         guard matches(profile,#"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z"#) else {
             return "请填写本机配置名或别名，以英文字母或数字开头，最长 64 位。"
         }
-        if type=="ssh" {
+        if type=="ali_core" {
+            guard let endpoint=extra, matches(endpoint,#"\Ahttp://127[.]0[.]0[.]1:[1-9][0-9]{3,4}/accounts/[0-9]{1,32}/id/[A-Za-z0-9_-]{1,128}/mcp\z"#) else{return "请填写本机官方 Core 地址。"}
+        }
+        if type=="ssh_workspace" {
+            guard let root=extra,matches(root,#"\A/(?:home/[A-Za-z0-9_.-]+|srv|data|opt)/[A-Za-z0-9_-][A-Za-z0-9_./-]*\z"#),!root.contains("/.") else{return "请选择独立的绝对工作区路径，例如 /srv/qingshan。"}
+        }
+        if type=="ssh" || type=="ssh_workspace" {
             guard region.isEmpty,instance.isEmpty else{return "SSH 只能指定本机别名。"}
         } else {
             guard matches(region,#"\A[a-z][a-z0-9-]{1,39}\z"#) else{return "请输入正确的地域代码。"}
-            let expression=type=="ali" ? #"\Ai-[a-z0-9]{1,48}\z"# : #"\Ains-[a-z0-9]{1,48}\z"#
-            guard matches(instance,expression) else{return type=="ali" ? "ECS 实例 ID 应以 i- 开头。" : "CVM 实例 ID 应以 ins- 开头。"}
+            let expression=(type=="ali" || type=="ali_core") ? #"\Ai-[a-z0-9]{1,48}\z"# : #"\Ains-[a-z0-9]{1,48}\z"#
+            guard type=="tc_account" || matches(instance,expression) else{return type=="ali" || type=="ali_core" ? "ECS 实例 ID 应以 i- 开头。" : "CVM 实例 ID 应以 ins- 开头。"}
         }
-        guard !prior.contains(where:{$0.type==type && $0.profile==profile && $0.region==region && $0.instance==instance})
+        guard !prior.contains(where:{$0.type==type && $0.profile==profile && $0.region==region && $0.instance==instance && $0.extra==extra})
             else{return "该资源已添加。"}
         return nil
     }
@@ -300,7 +313,7 @@ enum Local {
             }
             let alert=NSAlert()
             alert.messageText=resourceMode ? "允许查询这 \(resources.count) 项资源？" : "允许本次共享 \(rows.count) 个位置？"
-            let access=resourceMode ? "云实例只查状态和地域，SSH 只执行 uptime。不开放文件或桌面。" :
+            let access=resourceMode ? "账号级配置可访问所选账号的资源。变更及敏感操作需本机确认。SSH 工作区可读写。不开放本机文件或桌面。" :
                 (write && !backup ? "普通文件可以修改、覆盖和移入恢复区。" : "仅读取普通文件。")
             let duration = !resourceMode && renew && !backup ? "应用运行期间自动续期。" : "最长 24 小时。"
             let closing=keep ? "关闭窗口后仍共享。请从菜单栏停止或退出。" : "关闭窗口即停止共享。"
@@ -391,9 +404,14 @@ private struct ResourceForm:View {
     @State private var profile=""
     @State private var region=""
     @State private var instance=""
+    @State private var extra=""
+    var ssh:Bool {kind=="ssh" || kind=="ssh_workspace"}
     @State private var error=""
     var helpText:String {
         switch kind {
+        case "ali_core":return "使用本机官方 Core 代理的回环地址。Core 的浏览器授权和 ECS 状态用的命令行配置须属于同一账号，请在本机核对。"
+        case "tc_account":return "使用已授权的 tccli 账号。范围覆盖账号可访问的地域，变更须本机逐次确认。"
+        case "ssh_workspace":return "预设巡检与文本工作区。主机需非 root 账号，目录权限 0700。写入须确认。"
         case "ali":return "先在这台 Mac 上用 aliyun 登录对应配置，连接后只查询指定 ECS。"
         case "tencent":return "先在这台 Mac 上用 tccli 登录对应配置，连接后只查询指定 CVM。"
         default:return "使用本机 OpenSSH 中已验证、可免交互登录的主机别名。仅运行 uptime。"
@@ -402,19 +420,23 @@ private struct ResourceForm:View {
     func submit(){
         let item=ResourceTarget(type:kind,label:name.trimmingCharacters(in:.whitespaces),
                                 profile:profile.trimmingCharacters(in:.whitespaces),
-                                region:kind=="ssh" ? "" : region.trimmingCharacters(in:.whitespaces),
-                                instance:kind=="ssh" ? "" : instance.trimmingCharacters(in:.whitespaces))
+                                region:ssh ? "" : region.trimmingCharacters(in:.whitespaces),
+                                instance:ssh || kind=="tc_account" ? "" : instance.trimmingCharacters(in:.whitespaces),
+                                extra:["ali_core","tc_account","ssh_workspace"].contains(kind) ? extra.trimmingCharacters(in:.whitespaces) : nil)
         if let issue=pc.addResource(item){error=issue}else{dismiss()}
     }
     var body:some View {
         VStack(alignment:.leading,spacing:16){
-            Text("添加只读资源").font(.title2.bold())
+            Text("添加资源").font(.title2.bold())
             Picker("资源类型",selection:$kind){
-                Text("阿里云 ECS").tag("ali")
-                Text("腾讯云 CVM").tag("tencent")
-                Text("SSH").tag("ssh")
-            }.pickerStyle(.segmented).labelsHidden()
-                .onChange(of:kind){_ in error="";profile="";region="";instance=""}
+                Text("阿里云 Core 与 ECS · 账号级").tag("ali_core")
+                Text("腾讯云 · 账号级").tag("tc_account")
+                Text("SSH · 巡检与工作区").tag("ssh_workspace")
+                Text("阿里云 ECS · 只读").tag("ali")
+                Text("腾讯云 CVM · 只读").tag("tencent")
+                Text("SSH · 只查运行时长").tag("ssh")
+            }.pickerStyle(.menu)
+                .onChange(of:kind){_ in error="";profile="";region="";instance="";extra=""}
             Text(helpText).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:12){
                 GridRow{
@@ -422,17 +444,25 @@ private struct ResourceForm:View {
                     TextField("例如　我的主机",text:$name)
                 }
                 GridRow{
-                    Text(kind=="ssh" ? "主机别名" : "CLI 配置名")
-                    TextField(kind=="ssh" ? "例如　home-nas" : "例如　work",text:$profile)
+                    Text(ssh ? "主机别名" : "CLI 配置名")
+                    TextField(ssh ? "例如　home-nas" : "例如　work",text:$profile)
                 }
-                if kind != "ssh" {
+                if !ssh {
                     GridRow{
                         Text("地域代码")
-                        TextField(kind=="ali" ? "例如　cn-hangzhou" : "例如　ap-shanghai",text:$region)
+                        TextField((kind=="ali" || kind=="ali_core") ? "例如　cn-hangzhou" : "例如　ap-shanghai",text:$region)
                     }
+                }
+                if !ssh && kind != "tc_account" {
                     GridRow{
                         Text("实例 ID")
-                        TextField(kind=="ali" ? "i- 开头" : "ins- 开头",text:$instance)
+                        TextField((kind=="ali" || kind=="ali_core") ? "i- 开头" : "ins- 开头",text:$instance)
+                    }
+                }
+                if kind=="ali_core" || kind=="ssh_workspace" {
+                    GridRow {
+                        Text(kind=="ali_core" ? "Core 地址" : "主机工作区")
+                        TextField(kind=="ali_core" ? "http://127.0.0.1:端口/accounts/…" : "/srv/qingshan",text:$extra)
                     }
                 }
             }
@@ -456,7 +486,7 @@ private struct ResourceList:View {
     var body:some View {
         VStack(alignment:.leading,spacing:10){
             HStack{
-                Text("只读资源  \(pc.resources.count) / 32").font(.headline)
+                Text("资源  \(pc.resources.count) / 32").font(.headline)
                 Spacer()
                 Button("添加资源…"){adding=true}.disabled(pc.resources.count>=32)
             }
@@ -481,7 +511,7 @@ private struct ResourceList:View {
             HStack{
                 Toggle("在本机记住清单",isOn:$pc.rememberResources)
                 Spacer()
-                Text("仅查云实例与 uptime · 最长 24 小时").font(.callout).foregroundStyle(.secondary)
+                Text("变更需确认 · 最长 24 小时").font(.callout).foregroundStyle(.secondary)
             }
         }.sheet(isPresented:$adding){ResourceForm(pc:pc)}
     }
@@ -617,10 +647,10 @@ struct ControlPanel:View {
         VStack(alignment:.leading,spacing:18){
             Spacer()
             Image(systemName:"mountain.2.fill").font(.system(size:44)).foregroundColor(tint)
-            Text("晴山客户端 5.0.0 · 独立预览").font(.title.bold())
+            Text("晴山客户端 5.1.0 · 独立预览").font(.title.bold())
             Text("预览版单独安装，不接收正式版更新。此安装包未通过 Apple 公证。")
             Text("请先在本机安装对应的命令行工具并配置账号或 SSH 别名。切换模块前停止连接，重新连接后刷新 ChatGPT 的工具目录。")
-            Text("云与 SSH 仅支持只读状态查询。不要将密码、密钥或令牌填写在资源信息中。").foregroundStyle(.secondary)
+            Text("账号级操作需要本机配置云工具或 SSH。不要将密码、密钥或令牌填写在资源信息中。").foregroundStyle(.secondary)
             Button("返回连接与授权"){pc.screen=0}.controlSize(.large)
             Spacer()
         }
@@ -672,7 +702,7 @@ private struct MenuControls:View {
         Text("晴山客户端 · 预览版 · "+pc.phase)
         if pc.active {
             if pc.resourceMode {
-                Text("云与 SSH · \(pc.resources.count) 项只读资源")
+                Text("云与 SSH · \(pc.resources.count) 项资源")
             }else{
                 Text("已选 \(pc.roots.count) 个位置 · "+(pc.write && !pc.backup ? "含读写授权" : "只读"))
             }

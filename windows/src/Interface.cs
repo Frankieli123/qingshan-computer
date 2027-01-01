@@ -89,7 +89,7 @@ internal sealed partial class Protocol {
             if(tool==null||a==null)return Fail("本次只能查询所选资源的状态。");
             if(!Active())return Fail("连接已关闭，请在本机重新授权。");
             try{
-                var result=resources.Invoke(name,a);
+                var result=resources.Dispatch(name,a,Active,review);
                 return Active()?result:Fail("已停止共享，查询结果已丢弃。");
             }catch{return Fail("资源查询未完成，请检查本机客户端及账号授权。");}
         }

@@ -1,4 +1,4 @@
-"""晴山 5.0.0. A single foreground session owned by the visible Mac app.
+"""晴山 5.1.0. A single foreground session owned by the visible Mac app.
 
 stdin: one JSON configuration line. The caller keeps its pipe open while
 sharing. EOF, any more input, or termination signals revoke access.
@@ -167,7 +167,7 @@ class Session:
                 cloud=READER.resource_module()
                 valid=cloud.validate(rows)
                 require(valid and len(valid)==len(rows))
-                self.titles={t["name"]:READER.RESOURCE_TITLES[t["name"]] for t in cloud.tools(valid)}
+                self.titles={t["name"]:READER.RESOURCE_TITLES.get(t["name"],t.get("title",t["name"])) for t in cloud.tools(valid)}
                 require("center-list" in self.titles)
                 # Keep the original local references only. The isolated reader
                 # validates the same snapshot when each new lease starts.
@@ -214,7 +214,7 @@ class Session:
         require(self.roots or self.resources,ROOT_ERROR)
         self.note=("已将 %d 个同盘读写子目录合并至上级。" % len(merged)) if merged else ""
         if self.resources:
-            self.note="已选 %d 项只读资源，未共享本机文件和桌面。"%len(self.resources)
+            self.note="已选 %d 项资源，未共享本机文件和桌面。"%len(self.resources)
         readonly=sum(1 for r in self.roots if r.get("locked"))
         if readonly and not self.backup:
             self.note+="其中 %d 个位置受磁盘权限限制，仅可读取。" % readonly
@@ -284,6 +284,11 @@ class Lease:
         for part in ("reader.py","cloud_tools.py" if session.resources else "office.py"):
             shutil.copyfile(HERE/part,folder/part)
             (folder/part).chmod(0o600)
+        if any(r.get('type') in ('ali_core','tc_account','ssh_workspace') for r in session.resources):
+            base=HERE if (HERE/'qs_engine.py').exists() else HERE.parent/'core'
+            for part in ('qs_engine.py','qs_ali.py','qs_tencent.py','qs_ssh.py'):
+                shutil.copyfile(base/part,folder/part)
+                (folder/part).chmod(0o600)
         session.inspect()
         data=dict(owner=os.getpid(),until=session.until,renew=session.renew,
                   session_id=os.urandom(16).hex(),route="backup" if session.backup else "selfcheck" if session.check_only else "official",
@@ -377,14 +382,15 @@ class LocalReader:
                         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         try:
             hello=self.request("initialize",dict(protocolVersion="2025-06-18",capabilities={},
-                               clientInfo={"name":"qingshan-local","version":"5.0.0"}))
+                               clientInfo={"name":"qingshan-local","version":"5.1.0"}))
             require(hello["protocolVersion"]=="2025-06-18")
             self.send({"jsonrpc":"2.0","method":"notifications/initialized"})
             tools=self.request("tools/list",{})
             session=self.scope.session
             require(set(t["name"] for t in tools["tools"])==set(session.titles))
             if session.resources:
-                require(all(t["annotations"].get("readOnlyHint") is True for t in tools["tools"]))
+                expected_tools=READER.resource_module().tools(session.resources)
+                require({t["name"]:t for t in tools["tools"]}=={t["name"]:t for t in expected_tools})
                 # An offline check validates the local allowlist and protocol.
                 # It never runs a provider CLI, even before an official launch.
                 response=self.request("tools/call",dict(name="center-list",arguments={}))

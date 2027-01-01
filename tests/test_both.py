@@ -3,12 +3,12 @@ import subprocess,json,runpy,sys
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 mac=runpy.run_path(str(root/'macos/reader.py'))['PUB']
-params={'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'qs-contract','version':'5.0.0'}}
+params={'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'qs-contract','version':'5.1.0'}}
 calls=[dict(jsonrpc='2.0',method=m,id=i,params=p) for i,(m,p) in enumerate([('initialize',params),('tools/list',{})],1)]
 cmd=['mono',str(root/'windows/build/Test.exe'),'fixture']
 res=subprocess.run(cmd,input=''.join(json.dumps(c)+'\n' for c in calls),capture_output=True,check=True,text=True,timeout=20)
 init,listing=[json.loads(l)['result'] for l in res.stdout.splitlines()]
-assert init['serverInfo']['version']=='5.0.0'
+assert init['serverInfo']['version']=='5.1.0'
 win={x['name']:x for x in listing['tools']}
 assert len(mac)==24 and len(win)==22 and set(mac)-set(win)=={'app_quit','app_force_quit'}
 for osname,d in [('mac',mac),('win',win)]:

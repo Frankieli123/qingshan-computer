@@ -222,7 +222,7 @@ internal sealed class Connection {
                 if(!Live()||child.HasExited||problem!=null)break;
                 if(linked&&Probe(health)) {
                     confirmed=true;
-                    if(!ready){ready=true;report("已连接",resources==null?"OpenAI 已响应，正在共享所选位置。":"已连接 OpenAI，仅开放所选资源的状态查询。");}
+                    if(!ready){ready=true;report("已连接",resources==null?"OpenAI 已响应，正在共享所选位置。":"已连接 OpenAI，仅开放所选资源，变更需本机确认。");}
                 }else if(ready){
                     confirmed=false;message="连接中断，共享已停止。请核对网络后重新连接。";break;
                 }else if(waiting.Elapsed.TotalSeconds>100){message="未确认 OpenAI 已连接，请检查网络和 Tunnel ID。";break;}

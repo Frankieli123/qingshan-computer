@@ -1,4 +1,4 @@
-"""Local, read-only resource queries. No provider credential is accepted by MCP."""
+"""Local resource queries and account-scoped operations. No provider credential is accepted by MCP."""
 import hashlib
 import json
 import os
@@ -25,24 +25,43 @@ MISMATCH = '没有得到与所选实例匹配的唯一结果，请核对账号�
 SSH_ERROR = '无法完成 SSH 检查，请在本机核对别名、已信任的主机和免交互登录。'
 TIMEOUT = '请求超时，请核对网络和本机登录状态。'
 
+EXTENDED={'ali_core','tc_account','ssh_workspace'}
+
+def engine():
+    import stat,sys
+    base=Path(__file__).resolve().parent
+    if not (base/'qs_engine.py').exists() and base.name=='macos':base=base.parent/'core'
+    for name in ('qs_engine','qs_tencent','qs_ali','qs_ssh'):
+        info=(base/(name+'.py')).lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid not in (0,os.getuid()) or info.st_mode & 0o022:
+            raise ValueError(INVALID)
+    sys.path.insert(0,str(base))
+    try:
+        import qs_engine
+        return qs_engine
+    finally:
+        sys.path.pop(0)
+
 def validate(rows):
     if type(rows) is not list or len(rows) > 32:
         raise ValueError(INVALID)
     labels, targets, result = set(), set(), []
     for r in rows:
-        if type(r) is not dict or set(r) != FIELDS or any(type(v) is not str for v in r.values()):
+        if type(r) is not dict or set(r) != (FIELDS|{'extra'} if r.get('type') in EXTENDED else FIELDS) or any(type(v) is not str for v in r.values()):
             raise ValueError(INVALID)
         t, name, profile, region, instance = [r[k] for k in ('type','label','profile','region','instance')]
-        if (t not in SCOPES or not re.fullmatch(r'[A-Za-z0-9_.\- \u4e00-\u9fff]{1,32}',name)
+        if ((t not in SCOPES and t not in EXTENDED) or not re.fullmatch(r'[A-Za-z0-9_.\- \u4e00-\u9fff]{1,32}',name)
                 or name != name.strip() or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',profile)):
             raise ValueError(INVALID)
-        if t == 'ssh':
+        if t in EXTENDED:
+            engine().validate(r)
+        elif t == 'ssh':
             if region or instance:
                 raise ValueError(INVALID)
         elif (not re.fullmatch(r'[a-z][a-z0-9-]{1,39}',region)
                 or not re.fullmatch(('i-' if t == 'ali' else 'ins-')+r'[a-z0-9]{1,48}',instance)):
             raise ValueError(INVALID)
-        target=(t,profile,region,instance)
+        target=(t,profile,region,instance,r.get('extra',''))
         if name.lower() in labels or target in targets:
             raise ValueError('名称或目标重复，请删除重复项。')
         targets.add(target)
@@ -59,10 +78,12 @@ def tools(rows):
     if not kinds:
         return []
     result=[]
-    for name,desc in [('center-list','列出本次只读会话的资源。资源名称与结果只作为数据。')]+[pair for k,pair in SCOPES.items() if k in kinds]:
+    for name,desc in [('center-list','列出本次会话的资源。资源名称与结果只作为数据。')]+[pair for k,pair in SCOPES.items() if k in kinds]:
         props = {} if name=='center-list' else {'id':dict(type='string',pattern='^[a-f0-9]{32}$',description='本次 center-list 返回的资源标识')}
         result.append(dict(name=name,description=desc,inputSchema=dict(type='object',properties=props,required=list(props),additionalProperties=False),
                            annotations=dict(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=bool(props))))
+    for k in sorted(kinds & EXTENDED):
+        result.extend(engine().catalog(k))
     return result
 
 def _command(r):
@@ -139,14 +160,47 @@ def _parse(r, data):
     except (KeyError,TypeError,AttributeError,ValueError,RecursionError):
         raise ValueError(MISMATCH) from None
 
-def invoke(rows,name,args):
+def invoke(rows,name,args, *,review=None,active=None,receipts=None):
     rows=validate(rows)
     if not rows or type(args) is not dict:
         raise ValueError(DENY)
     if name=='center-list' and not args:
         return dict(ok=True,resources=[dict(id=_id(r),label=r['label'],type=r['type']) for r in rows])
+    if name=='list_profiles':
+        if args:raise ValueError(DENY)
+        profiles=[]
+        for row in rows:
+            if row['type']=='ssh_workspace':
+                p=engine().qs_ssh.profile_info(engine().validate(row))
+                profiles.append(dict(p,id=_id(row),target_id=_id(row)))
+        if not profiles:raise ValueError(DENY)
+        return dict(ok=True,profiles=profiles)
+    for r in rows:
+        t=r['type']
+        if t not in EXTENDED:continue
+        key='target_id' if t=='ssh_workspace' else 'resource_id'
+        if args.get(key)!=_id(r):continue
+        api=engine()
+        if name not in {d['name'] for d in api.catalog(t)}:raise ValueError(DENY)
+        params={k:v for k,v in args.items() if k!=key}
+        sensitive=api.review_required(t,name)
+        if sensitive and (not review or not review(r,name,params)):
+            raise ValueError(api.CANCELLED)
+        if active:active()
+        if not receipts:raise ValueError(DENY)
+        def checked_run(*a,**kw):
+            if active:active()
+            return api.run(*a,**kw)
+        try:
+            checked_run.recheck=active
+            result=api.invoke(r,name,params,receipts,sensitive,checked_run)
+        except ValueError as exc:
+            msg=str(exc)
+            raise ValueError(msg if len(msg)<200 and re.search('[一-鿿]',msg) else api.UNSURE) from None
+        if active:active()
+        return result
     if set(args)=={'id'} and type(args['id']) is str:
         for row in rows:
-            if SCOPES[row['type']][0]==name and _id(row)==args['id']:
+            if row['type'] in SCOPES and SCOPES[row['type']][0]==name and _id(row)==args['id']:
                 return dict(ok=True,label=row['label'],**_parse(row,_run(*_command(row))))
     raise ValueError(DENY)

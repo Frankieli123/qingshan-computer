@@ -1,4 +1,4 @@
-﻿; 晴山客户端预览版 Windows 5.0.0 • Unicode NSIS 3.10+
+﻿; 晴山客户端预览版 Windows 5.1.0 • Unicode NSIS 3.10+
 Unicode true
 RequestExecutionLevel user
 ManifestSupportedOS all
@@ -12,16 +12,16 @@ SetCompressorDictSize 8
 !include "x64.nsh"
 
 !define APP "晴山客户端预览版"
-!define VERSION "5.0.0"
+!define VERSION "5.1.0"
 !define ROOT "$LOCALAPPDATA\Programs\QingshanWindowsPreview5"
 !define RECORD "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingshanWindowsPreview5"
 Name "${APP} ${VERSION}"
 BrandingText "${APP}   ·   Windows   ${VERSION}"
-OutFile "dist\Qingshan-Windows-5.0.0-Setup.exe"
+OutFile "dist\Qingshan-Windows-5.1.0-Setup.exe"
 InstallDir "${ROOT}"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-VIProductVersion "5.0.0.0"
+VIProductVersion "5.1.0.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP} 安装程序"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
@@ -31,7 +31,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "晴山"
 !define MUI_UNICON "build\Qingshan.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "安装晴山客户端预览版"
-!define MUI_WELCOMEPAGE_TEXT "仅为当前用户安装。桌面和开始菜单会添加快捷方式。$\r$\n$\r$\n内含 OpenAI 官方隧道客户端，支持 x64 和 ARM64。安装期间不会连接隧道或共享文件。$\r$\n$\r$\n运行环境为 .NET Framework 4.7.2 或更高版本。本预览版独立安装，不接收正式版更新。"
+!define MUI_WELCOMEPAGE_TEXT "仅为当前用户安装。桌面和开始菜单会添加快捷方式。$\r$\n$\r$\n内含 OpenAI 官方隧道客户端与独立的 Python 运行时，支持 x64 和 ARM64。安装期间不会连接隧道或共享文件。$\r$\n$\r$\n运行环境为 .NET Framework 4.7.2 或更高版本。本预览版独立安装，不接收正式版更新。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "晴山客户端预览版已安装"
@@ -59,6 +59,8 @@ Var UiLock
     ${EndIf}
   ${EndIf}
 !macroend
+
+!include "build\core.nsh"
 
 !macro ProtectArch ARCH
   !insertmacro Plain "$INSTDIR\runtime\${ARCH}"
@@ -101,6 +103,7 @@ Var UiLock
   !insertmacro Plain "$INSTDIR\runtime"
   !insertmacro ProtectArch amd64
   !insertmacro ProtectArch arm64
+  !insertmacro ProtectCore
 !macroend
 
 Function .onInit
@@ -143,6 +146,7 @@ Section "安装${APP}"
   AllowSkipFiles off
   !insertmacro InstallArch amd64
   !insertmacro InstallArch arm64
+  !insertmacro InstallCore
   SetOutPath "$INSTDIR"
   File "build\Qingshan.exe"
   File "build\Qingshan.ico"
@@ -178,6 +182,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Qingshan.exe"
   !insertmacro RemoveArch amd64
   !insertmacro RemoveArch arm64
+  !insertmacro RemoveCore
   Delete "$INSTDIR\Qingshan.ico"
   Delete "$INSTDIR\Guide.txt"
   IfFileExists "$LOCALAPPDATA\QingshanPreview5\Settings\tunnel.dat" 0 +2
@@ -191,6 +196,8 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   DeleteRegKey HKCU "${RECORD}"
   ; Nonrecursive removal only. Unknown contents and user files stay put.
+  RMDir "$INSTDIR\runtime\amd64\core"
+  RMDir "$INSTDIR\runtime\arm64\core"
   RMDir "$INSTDIR\runtime\amd64"
   RMDir "$INSTDIR\runtime\arm64"
   RMDir "$INSTDIR\runtime"

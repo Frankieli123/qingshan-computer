@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>晴山客户端预览版 5.0.0</title>
+  <title>晴山客户端预览版 5.1.0</title>
   <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
   <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
   <volume-check><allowed-os-versions><os-version min="13.0"/></allowed-os-versions></volume-check>
   <choices-outline><line choice="app"/></choices-outline>
   <choice id="app" visible="false"><pkg-ref id="cc.slee.qingshan.client.preview5.pkg"/></choice>
-  <pkg-ref id="cc.slee.qingshan.client.preview5.pkg" version="5.0.0">#Qingshan.pkg</pkg-ref>
+  <pkg-ref id="cc.slee.qingshan.client.preview5.pkg" version="5.1.0">#Qingshan.pkg</pkg-ref>
   <pkg-ref id="cc.slee.qingshan.client.preview5.pkg"><must-close><app id="cc.slee.qingshan.client.preview5"/></must-close></pkg-ref>
 </installer-gui-script>

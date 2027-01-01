@@ -1,6 +1,26 @@
-# 晴山客户端 5.0.0 · 独立预览
+# 晴山客户端 5.1.0 · 独立预览
 
 基于晴山文件连接 4.5.0 的独立测试版。Mac 和 Windows 每台设备运行一份客户端。使用者在本机选择本次会话能访问的内容。此分支仅用于测试，不更新正式版。安装包尚未完成 Apple 公证或 Windows 发布者签名。
+
+## 5.1 新增的本机工具
+
+连接时请选带「账号」或「工作区」的类型。5.0 原有三个选项保持单目标只读。选择多个账号后，用 center-list 获取本次的 resource_id；工作区用 list_profiles 取得 target_id。调用使用本机当前配置。程序不读取既有 ChatGPT 插件的令牌，也不连接自建中转。
+
+| 类型 | 工具 | 准备工作 |
+| --- | --- | --- |
+| 阿里云 Core 与 ECS | 15 项官方 Core 转发 + 1 项本机 ECS 快捷查询 | 官方 aliyun CLI 3.5.0 以上。填入已登录的本机配置名、地域、自己选定的 ECS 和仅监听 127.0.0.1 的官方代理地址。浏览器授权的 Core 身份和 CLI 身份需分别确认。|
+| 腾讯云账号 | 39 项，含 16 项变更 | 使用支持所选产品的 tccli，可用 `tccli auth login --profile work` 登录后填写 work。账号模式会访问所选配置可用的多个地域。 |
+| SSH 工作区 | 5 项，含固定检查、文本读写与版本核对 | 本机已验证的 SSH 别名，目标 Linux 主机已安装 /usr/bin/python3，非 root 用户独占的 0700 目录，如 /srv/qingshan。文本上限 128 KiB。|
+
+在本机运行官方代理时，使用自己的配置名及 Core 服务 ID 替换以下示例值。只有代理实际列出 Core 服务才能调用。确认浏览器授权时请核对身份。不要将代理绑定到公网或局域网，其他本机程序也可能访问该端口。
+
+```
+aliyun utils mcp-proxy --host 127.0.0.1 --port 8088 --profile work --allowed-servers YOUR_CORE_ID
+```
+
+本版仅接受官方代理列出的 http://127.0.0.1:端口/accounts/数字账号/id/服务ID/mcp 格式。产品级端点不能代替 Core。每次调用核对上游目录。只在云端执行受保护的 Core 操作，不接受本机任意命令。签名 URL、令牌不回传聊天，IaC 只支持内联计划及基于已有任务的操作。腾讯云变更以本机确认为准，回执在本次授权内有效，成功提交不代表任务完成。Makers 等服务需要 tccli 提供相应产品及版本。CLI 安装与浏览器授权仍由用户在本机完成。
+
+[阿里云代理说明](https://help.aliyun.com/zh/openapi/use-aliyun-mcp-proxy-agent-openapi-mcp-server) · [腾讯云 CLI 登录](https://cloud.tencent.com/document/product/440/111345)
 
 ## 第一次试用
 
@@ -19,7 +39,7 @@
 
 Mac 支持 macOS 13 以上、Apple 芯片或 Intel，需 Python 3.9 以上及官方 tunnel-client，使用 /opt/homebrew/bin 或 /usr/local/bin。Windows 10/11 需要 .NET Framework 4.7.2 或更新版本，安装包已包含两个架构的隧道运行时。
 
-| 类型 | 在本机准备 | 可调用的工具 |
+| 类型 | 在本机准备 | 仅选单目标时的工具 |
 | --- | --- | --- |
 | 阿里云 | 已完成登录的 aliyun 配置名、地域、ECS 实例 ID | center-aliyun 只返回名称、状态与地域 |
 | 腾讯云 | 已完成登录的 tccli 配置名、地域、CVM 实例 ID | center-tencent 只返回名称、状态与地域 |
@@ -33,5 +53,5 @@ Mac 在 /opt/homebrew/bin、/usr/local/bin 或 /usr/bin 查找云 CLI；SSH 使�
 
 - macOS 在有 Xcode 命令行工具的 Mac 上运行 `bash macos/build.sh`。
 - Windows 交叉构建见 windows/README.md。在配置了 Mono、NSIS 和 Office 测试依赖的 Linux 上运行 `bash tests/verify.sh`。
-- 资源会话离线测试使用 `python3 -IB tests/test_resource_session.py`，云和 SSH 回包为本地样本。实际接入还需分别验证工作区、隧道、CLI 授权和目标主机是否可达。
+- 账号模块在 core 目录，新增测试为 core/test_*.py 和 tests/test_full_session.py。基础资源会话离线测试使用 `python3 -IB tests/test_resource_session.py`，云和 SSH 回包为本地样本。实际接入还需分别验证工作区、隧道、CLI 授权和目标主机是否可达。
 - [官方隧道说明](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) · [官方客户端](https://github.com/openai/tunnel-client)

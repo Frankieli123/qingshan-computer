@@ -59,3 +59,23 @@ jobs:
           name: windows
           path: windows/dist/*-Setup.exe
           if-no-files-found: error
+  windows-native:
+    needs: pc
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows
+          path: dist
+      - name: Verify Windows x64 installation and local account engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = (Get-ChildItem dist/*-Setup.exe).FullName
+          $p = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installation failed" }
+          $exe = Join-Path $Env:LOCALAPPDATA 'Programs/QingshanWindowsPreview5/Qingshan.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-check-bundle' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Packaged engine failed, code $($p.ExitCode)" }
+          Write-Output 'PASS native x64 embedded runtime, account tool catalog and local status'

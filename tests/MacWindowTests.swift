@@ -11,6 +11,10 @@ import SwiftUI
         let duplicate=ResourceTarget(type:"ssh",label:"Other",profile:"home",region:"",instance:"")
         precondition(!pc.resourceMode && !pc.active && !pc.hasSelection)
         pc.roots=[["name":"Test","path":"/tmp/test"]]
+        let cloud=ResourceTarget(type:"ali_core",label:"Core",profile:"local",region:"cn-hangzhou",instance:"i-demo",extra:"http://127.0.0.1:8088/accounts/123/id/sample/mcp")
+        let tc=ResourceTarget(type:"tc_account",label:"账号 B",profile:"local",region:"ap-shanghai",instance:"",extra:"")
+        let remote=ResourceTarget(type:"ssh_workspace",label:"工作区",profile:"demo",region:"",instance:"",extra:"/srv/qingshan")
+        precondition(ResourceTarget.valid([cloud,tc,remote]) && cloud.row["extra"]==cloud.extra)
         pc.backup=true;pc.write=true;pc.renew=true;pc.full=true
         pc.selectMode(true)
         precondition(!pc.hasSelection && !pc.usingBackup && pc.scope(check:true)==nil)
