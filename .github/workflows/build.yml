@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac:
-    if: github.event.head_commit.message != 'Verify and publish v4.5.2'
+    if: github.event.head_commit.message != 'Publish verified v4.5.2 from main'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -26,7 +26,7 @@ jobs:
           path: macos/dist/*.pkg
           if-no-files-found: error
   pc:
-    if: github.event.head_commit.message != 'Verify and publish v4.5.2'
+    if: github.event.head_commit.message != 'Publish verified v4.5.2 from main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -68,7 +68,7 @@ jobs:
     if: >-
       (github.repository == 'Frankieli123/qingshan-computer' &&
        github.ref == 'refs/heads/main' && github.event_name == 'push' &&
-       github.event.head_commit.message == 'Verify and publish v4.5.2')
+       github.event.head_commit.message == 'Publish verified v4.5.2 from main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -92,7 +92,10 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          target=b145bf1ff6c7c72eadb6c7bd44fd098d1284fc9c
+          built=b145bf1ff6c7c72eadb6c7bd44fd098d1284fc9c
+          target="$GITHUB_SHA"
+          gh api "repos/$REPO/compare/$built...$target" | jq -e '.status=="ahead" and (.files|length)==1 and .files[0].filename==".github/workflows/build.yml"'
+          test "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$target"
           echo 'c2eaee58e97b94ab79b6f9e0f86890e4256c97423aadb605fc2803fab4a83607  Qingshan-Mac-4.5.2.pkg' | sha256sum -c -
           echo '1ea0d2cf29fdd43961b2e80ef595fb2cddf8552ef8b22cb36e9d5c1fb5aac9ee  Qingshan-Windows-4.5.2-Setup.exe' | sha256sum -c -
           publish_patch=false
@@ -116,7 +119,7 @@ jobs:
           NOTES
             listing="$RUNNER_TEMP/releases.json"
             rid=""
-            for delay in 0 9 20 40; do
+            for delay in 0 4 12 20; do
               sleep "$delay"
               gh api "repos/$REPO/releases?per_page=100" > "$listing"
               count=$(jq --arg t "$TAG" '[.[] | select(.tag_name==$t)] | length' "$listing")
@@ -126,7 +129,7 @@ jobs:
                 break
               fi
               test "$count" == 0
-              test "$delay" != 40
+              test "$delay" != 20
               gh release create "$TAG" -R "$REPO" --target "$target" --title "晴山文件连接 $TAG" --notes-file "$RUNNER_TEMP/notes.md" --draft || continue
             done
             [[ "$rid" =~ ^[0-9]+$ ]]
