@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import Mock
 import importlib.util
 import tempfile
+import sys
 import unittest
 
 
@@ -26,7 +27,7 @@ class Native(unittest.TestCase):
                 link.origin(addr)
 
     def test_real_reader(self):
-        with tempfile.TemporaryDirectory(dir="/tmp") as shared:
+        with tempfile.TemporaryDirectory(dir=str(Path.home()) if sys.platform=="darwin" else "/tmp") as shared:
             root = Path(shared).resolve()
             st = root.stat()
             authorized = dict(path=str(root), name="资料", ino=st.st_ino, dev=st.st_dev, writable=True)
