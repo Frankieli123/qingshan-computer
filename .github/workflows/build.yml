@@ -33,10 +33,12 @@ jobs:
       - name: Set up toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y mono-devel libgdiplus imagemagick nsis xvfb xauth fonts-wqy-zenhei p7zip-full python3-docx python3-openpyxl python3-xlsxwriter python3-pptx
+          sudo apt-get install -y mono-devel libgdiplus imagemagick nsis xvfb xauth fonts-wqy-zenhei p7zip-full python3-venv
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/office"
+          "$RUNNER_TEMP/office/bin/pip" install --disable-pip-version-check python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 xlsxwriter==3.2.5
       - name: Test and build
         run: |
-          export PATH=/usr/bin:$PATH
+          export PATH="$RUNNER_TEMP/office/bin:/usr/bin:$PATH"
           bash tests/verify.sh
       - uses: actions/upload-artifact@v4
         with:

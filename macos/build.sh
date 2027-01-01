@@ -14,7 +14,7 @@ for arch in arm64 x86_64; do
   xcrun swiftc -swift-version 5 -parse-as-library -target "$arch-apple-macosx13.0" -O Qingshan.swift Updates.swift -o "$work/ui-$arch"
 done
 xcrun lipo -create "$work/ui-arm64" "$work/ui-x86_64" -output "$app/MacOS/Qingshan"
-xcrun lipo -verify_arch arm64 x86_64 "$app/MacOS/Qingshan"
+xcrun lipo "$app/MacOS/Qingshan" -verify_arch arm64 x86_64
 xcrun swiftc -swift-version 5 -parse-as-library Updates.swift ../tests/UpdateTests.swift -o "$work/check"
 "$work/check"
 cp ./*.py "$app/Resources/"
@@ -32,7 +32,7 @@ codesign --verify --strict --verbose=2 "$work/root/Applications/$name"
 pkgbuild --analyze --root "$work/root" "$work/parts.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' -c 'Set :0:BundleOverwriteAction upgrade' "$work/parts.plist"
 pkgbuild --root "$work/root" --component-plist "$work/parts.plist" --identifier cc.slee.qingshan.mac311.pkg \
-  --version "$version" --install-location / --ownership preserve "$work/Qingshan.pkg"
+  --version "$version" --install-location / --ownership recommended "$work/Qingshan.pkg"
 productbuild --distribution Distribution.xml --package-path "$work" "$target"
 pkgutil --expand-full "$target" "$work/expanded"
 test -f "$work/expanded/Qingshan.pkg/Payload/Applications/$name/Contents/Resources/supervisor.py"
