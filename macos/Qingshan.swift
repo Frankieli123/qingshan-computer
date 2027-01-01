@@ -390,22 +390,24 @@ struct ControlPanel:View {
             Text(updates.message).textSelection(.enabled)
             if updates.busy {ProgressView().progressViewStyle(.linear)}
             VStack(alignment:.leading,spacing:10){
-                Toggle("启动时和运行期间每天检查正式版",isOn:$auto)
-                    .onChange(of:auto){ enabled in
-                        if !enabled {automaticDownload=false}
-                        else {updates.check(automatic:true)}
-                    }
-                Toggle("发现新版后自动下载并校验",isOn:$automaticDownload)
-                    .disabled(!auto)
-                    .onChange(of:automaticDownload){ on in
-                        if on && auto && updates.item != nil && updates.file==nil {updates.download()}
-                    }
+                Toggle("启动时和运行期间每天检查正式版",isOn:Binding(get:{auto},set:{enabled in
+                    auto=enabled
+                    if !enabled {automaticDownload=false}
+                    else {updates.check()}
+                }))
+                Toggle("发现新版后自动下载并校验",isOn:Binding(get:{automaticDownload && auto},set:{on in
+                    automaticDownload=on && auto
+                    if on && auto && updates.item != nil && updates.file==nil {updates.download()}
+                })).disabled(!auto)
             }
             Text("自动下载不会中断共享。确认安装时会停止共享，并打开 macOS 安装器。安装包尚未通过 Apple 公证，系统可能提示无法验证开发者。").font(.callout).foregroundStyle(.secondary)
             Spacer()
             HStack{
                 Link("查看发布记录",destination:URL(string:ReleaseInfo.site+"/releases")!)
                 Spacer()
+                if updates.item != nil {
+                    Button("重新检查"){updates.check()}.buttonStyle(.bordered)
+                }
                 if updates.file != nil {
                     if let url=updates.file {
                         Button("在访达中显示"){NSWorkspace.shared.activateFileViewerSelecting([url])}

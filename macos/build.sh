@@ -45,4 +45,5 @@ pkgutil --expand-full "$target" "$work/expanded"
 test -f "$work/expanded/Qingshan.pkg/Payload/Applications/$name/Contents/Resources/supervisor.py"
 codesign --verify --strict "$work/expanded/Qingshan.pkg/Payload/Applications/$name"
 for file in ./*.py; do cmp "$file" "$work/expanded/Qingshan.pkg/Payload/Applications/$name/Contents/Resources/$(basename "$file")"; done
+"$work/check" "$target"
 shasum -a 256 "$target"

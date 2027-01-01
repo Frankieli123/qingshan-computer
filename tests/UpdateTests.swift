@@ -1,7 +1,24 @@
 import Foundation
+import CryptoKit
 
 @main struct UpdateTests {
     @MainActor static func main() throws {
+        if CommandLine.arguments.count==2 {
+            let url=URL(fileURLWithPath:CommandLine.arguments[1])
+            let bytes=try Data(contentsOf:url)
+            let digest=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+            let name=url.lastPathComponent
+            let version=Feed.current
+            let asset:[String:Any]=["name":name,"state":"uploaded","size":bytes.count,
+                "browser_download_url":ReleaseInfo.site+"/releases/download/v"+version+"/"+name,
+                "digest":"sha256:"+digest]
+            let meta:[String:Any]=["tag_name":"v"+version,"assets":[asset],"draft":false,"prerelease":false]
+            let info=try ReleaseInfo.parse(JSONSerialization.data(withJSONObject:meta))
+            try info.verify(url,current:"4.4.1")
+            precondition((try? info.verify(url,current:version)) == nil)
+            print("PASS previous Mac release accepts package and current version rejects self-update")
+            return
+        }
         let suite="Qingshan.tests."+UUID().uuidString
         let prefs=UserDefaults(suiteName:suite)!
         defer {prefs.removePersistentDomain(forName:suite)}
