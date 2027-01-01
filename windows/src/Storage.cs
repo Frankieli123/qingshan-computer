@@ -28,7 +28,7 @@ internal sealed partial class Files {
         return Checked(()=>{
             var root=Str(a,"path");
             string query=Str(a,"query",""),ext=Str(a,"extension",""),sort=Str(a,"sort","name");
-            Require((query==""||query.Length>=2&&Safe(query))&&(ext==""||Regex.IsMatch(ext,@"\A[A-Za-z0-9]{1,16}\z")),Invalid);
+            Require((query==""||query.Length>=2&&VisibleFile(query))&&(ext==""||Regex.IsMatch(ext,@"\A[A-Za-z0-9]{1,16}\z")),Invalid);
             int maxDepth=a.ContainsKey("max_depth")?(int)Num(a,"max_depth"):6;
             var key=storage?"top_limit":"limit";
             int limit=a.ContainsKey(key)?(int)Num(a,key):storage?15:20;
@@ -51,9 +51,9 @@ internal sealed partial class Files {
                             if(seen>=12000||watch.ElapsedMilliseconds>=4000){halted=partial=true;break;}
                             if(++seen%32==1&&!active())throw new OperationCanceledException();
                             var name=Path.GetFileName(child);
-                            if(!Safe(name)||Win&&p.Equals(Path.Combine(Path.GetPathRoot(p),"Users"),CI)&&!child.Equals(Profile,CI)){skipped++;continue;}
+                            if(!VisibleFile(name)||Win&&p.Equals(Path.Combine(Path.GetPathRoot(p),"Users"),CI)&&!child.Equals(Profile,CI)){skipped++;continue;}
                             Item st;long when;
-                            try{st=pin.Check(child);when=new DateTimeOffset(File.GetLastWriteTimeUtc(child)).ToUnixTimeSeconds();}catch{errors++;continue;}
+                            try{st=pin.Check(child);if(st.Dir&&!Safe(name)){skipped++;continue;}when=new DateTimeOffset(File.GetLastWriteTimeUtc(child)).ToUnixTimeSeconds();}catch{errors++;continue;}
                             var rel=item.Item1+"/"+name;
                             if(st.Dir){
                                 dirCount++;

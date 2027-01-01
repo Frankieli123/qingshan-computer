@@ -90,7 +90,7 @@ def run(base):
                         assert attrs[n]['destructiveHint'] and not attrs[n]['readOnlyHint']
                     for n in ('app_query','task_status','file_query','device_context','storage_report','file_read'):assert attrs[n]['readOnlyHint']
                     st=call("mac_status");assert st['management']['app_uninstall'] and st['management']['permanent_delete'] and st['management']['app_quit']
-                    assert st['version']=='4.5.2' and st['catalog_size']==24
+                    assert st['version']=='4.5.3' and st['catalog_size']==24
                     assert st['management']['app_force_quit'] and st['management']['app_install_assist']
                     assert not attrs['install_assist']['destructiveHint'] and not attrs['install_assist']['readOnlyHint']
                     print('PASS 24 MCP tools, version, permissions and annotations')

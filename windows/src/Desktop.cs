@@ -16,8 +16,8 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyDescription("晴山文件连接 for Windows")]
 [assembly:AssemblyCompany("晴山")]
 [assembly:AssemblyProduct("晴山文件连接")]
-[assembly:AssemblyVersion("4.5.2.0")]
-[assembly:AssemblyFileVersion("4.5.2.0")]
+[assembly:AssemblyVersion("4.5.3.0")]
+[assembly:AssemblyFileVersion("4.5.3.0")]
 namespace Qingshan {
 internal static class Program {
     [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
@@ -156,11 +156,11 @@ internal sealed class Dashboard:Surface {
             }
         }finally{showingUpdates=false;}
     }
-    internal Dashboard():base("晴山文件连接 4.5.2  ·  Windows",W,638){
+    internal Dashboard():base("晴山文件连接 4.5.3  ·  Windows",W,638){
         var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("Mark.png");
         if(image!=null)Put(new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},26,20,48,48);
         L("晴山文件连接",88,13,320,34,15,true);
-        L("WINDOWS    /    4.5.2",90,45,302,21,8.5f,true,sub);
+        L("WINDOWS    /    4.5.3",90,45,302,21,8.5f,true,sub);
         updateButton=B("软件更新",382,25,128,32,Updates,Color.White,teal);
         state=L("未连接",522,25,155,32,10,true,teal);state.TextAlign=ContentAlignment.MiddleCenter;state.BackColor=soft;
         Line(85,W);
@@ -181,7 +181,7 @@ internal sealed class Dashboard:Surface {
         var clear=B("清空列表",570,289,107,32,ClearPaths);
         listed=Put(new ListBox{BorderStyle=BorderStyle.FixedSingle,HorizontalScrollbar=true,IntegralHeight=false,ForeColor=dark,BackColor=Color.FromArgb(248,251,250)},27,332,650,76);
         info=L("",27,410,650,26,9,false,sub);
-        write=Put(new CheckBox{Text="完全读写（普通文件）"},26,438,225,32);
+        write=Put(new CheckBox{Text="完全读写（含源码和扩展清单）"},26,438,238,32);
         renew=Put(new CheckBox{Text="自动续期（每 24 小时）"},265,438,236,32);
         B("已安装的应用",526,438,151,32,()=>Open("ms-settings:appsfeatures"),Color.White,sub);
         L("默认只读。卸载应用需全部磁盘读写。永久删除和卸载均须在本机确认。",27,472,650,26,9,false,sub);
@@ -313,7 +313,7 @@ internal sealed class Dashboard:Surface {
         if(key.Length<12||key.StartsWith("sk-admin-",StringComparison.OrdinalIgnoreCase)){description.Text="请填写 Tunnels 运行密钥，不要使用管理员密钥。";secret.Focus();return;}
         string prompt="即将向有权使用这条隧道的客户端开放"+(all?"下列本机磁盘":"以下文件夹")+"。\n\n"+
             String.Join("\n",paths.Values.Take(8))+(paths.Count>8?"\n另有 "+(paths.Count-8)+" 个位置，请先核对完整列表。":"")+
-            "\n\n"+(write.Checked?"读写普通文件，允许覆盖和移入恢复区。\n跨盘复制、永久删除"+(all?"、桌面及应用操作":"")+"将单独在本机确认。":"仅读取普通文件。")+
+            "\n\n"+(write.Checked?"读写普通文件、源码和扩展清单，允许覆盖和移入恢复区。\n跨盘复制、永久删除"+(all?"、桌面及应用操作":"")+"将单独在本机确认。":"仅读取普通文件。")+
             "\n"+(renew.Checked?"窗口打开期间自动续期。":"最长 24 小时。")+"  隧道尾号 "+id.Substring(id.Length-6)+"\n\n请确认隧道只关联了可信工作区。现在连接吗？";
         if(MessageBox.Show(this,prompt,"确认本次共享",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
         try{

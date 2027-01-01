@@ -37,6 +37,41 @@ internal sealed partial class Files : IDisposable {
         return n.Trim()==n && !n.StartsWith(".") && !n.StartsWith("$") && !n.EndsWith(".") &&
             !Regex.IsMatch(n,@"[\\/:*?""<>|~\p{Cc}\p{Cf}\p{Zl}\p{Zp}]") && !Bad.IsMatch(n);
     }
+    // Applies only to the last component of a regular file, never to a directory.
+    static readonly Regex SourceType=new Regex(
+        @"\A[.](?:[cm]?js|jsx|[cm]?ts|tsx|css|scss|sass|less|html?|jsonc?|svg|vue|svelte|py|swift|cs|c|cc|cpp|cxx|h|hh|hpp|java|go|rs|lua|php|rb|kt|kts|dart|scala|xml|sql|graphql|wat|toml|ya?ml)\z",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static bool SourceLeaf(string name) {
+        if(String.IsNullOrEmpty(name)||name.Length>240)return false;
+        string n=name.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        string ext=Path.GetExtension(n);
+        if(!SourceType.IsMatch(ext)||!Path.GetExtension(name).Equals(ext,CI))return false;
+        string stem=n.Substring(0,n.Length-ext.Length);
+        if(Regex.IsMatch(stem,@"(?:^|[. _-])(?:startup|autorun|launch|sitecustomize|usercustomize|preinstall|postinstall|hooks?)(?:[. _-]|$)"))return false;
+        if(Regex.IsMatch(n,@"^(?:mcp|tasks|extensions|devcontainer|settings|launch)[.]jsonc?$"))return false;
+        if(Regex.IsMatch(ext,@"^[.](?:[cm]?js|jsx|ts|tsx|py|swift|rb|lua|php)$")){
+            if(stem=="config"||stem=="settings"||stem=="profile")return true;
+            if(stem.EndsWith(".config",StringComparison.Ordinal))stem=stem.Substring(0,stem.Length-7);
+        }
+        return Safe(stem);
+    }
+    static bool VisibleFile(string name){return Safe(name)||SourceLeaf(name);}
+    static void EditName(string p){
+        if(!SourceLeaf(Path.GetFileName(p)))DataName(p);
+    }
+    static void EditHeader(Stream stream,string path){
+        DataHeader(stream);
+        if(!SourceLeaf(Path.GetFileName(path)))return;
+        var decoder=Utf.GetDecoder();
+        var bytes=new byte[8192];var chars=new char[Utf.GetMaxCharCount(bytes.Length)];
+        int count;
+        do{
+            count=stream.Read(bytes,0,bytes.Length);
+            Require(Array.IndexOf(bytes,(byte)0,0,count)<0,"源码必须是 UTF-8 文本。");
+            decoder.GetChars(bytes,0,count,chars,0,count==0);
+        }while(count>0);
+        stream.Position=0;
+    }
     sealed class Policy : InvalidOperationException { public Policy(string text) : base(text){} }
     static void Require(bool value,string msg=Denied){if(!value)throw new Policy(msg);}
     static string Hash(string text) {
@@ -171,13 +206,13 @@ internal sealed partial class Files : IDisposable {
         Require(write&&!roots.Values.Any(r=>Within(r,p))&&!p.Equals(Profile,CI)&&!ProtectedDir.IsMatch(Path.GetFileName(p)));
         if(Win)Require(!p.Equals(Path.Combine(Path.GetPathRoot(p),"Users"),CI));
     }
-    string Locate(Pins pin,string path,bool change) {
+    string Locate(Pins pin,string path,bool change,bool file=false) {
         Require(path.Length<=4096);
         var bits=path.Split('/');Require(bits.Length<=64&&roots.ContainsKey(bits[0]));
         string root=roots[bits[0]],p=root;
         Require(pin.Chain(root).Id==ids[bits[0]],Stale);
         for(int i=1;i<bits.Length;i++) {
-            Require(Safe(bits[i]));p=Path.Combine(p,bits[i]);
+            Require(Safe(bits[i])||(file&&i==bits.Length-1&&SourceLeaf(bits[i])));p=Path.Combine(p,bits[i]);
             if(change)Require(!Regex.IsMatch(bits[i],@"^(SiYuan|思源笔记)$",RegexOptions.IgnoreCase));
         }
         Require(Within(p,root)&&(!Win||p.Length<248));
@@ -200,9 +235,9 @@ internal sealed partial class Files : IDisposable {
             string p=Locate(pin,path,false);pin.Chain(p);
             foreach(var child in Directory.EnumerateFileSystemEntries(p)){
                 try{
-                    var name=Path.GetFileName(child);if(!Safe(name))continue;
+                    var name=Path.GetFileName(child);if(!VisibleFile(name))continue;
                     if(Win&&p.Equals(Path.Combine(Path.GetPathRoot(p),"Users"),CI)&&!child.Equals(Profile,CI))continue;
-                    var st=pin.Check(child);
+                    var st=pin.Check(child);if(st.Dir&&!Safe(name))continue;
                     rows.Add(new Map{{"name",name},{"type",st.Dir?"directory":"file"},{"size",st.Dir?null:(object)st.Size},{"version",st.Version}});
                 }catch(Exception e){if(!(e is IOException||e is UnauthorizedAccessException||e is InvalidOperationException||e is ArgumentException))throw;}
                 Require(rows.Count<=100000,"目录过大，请选择子目录。");
@@ -214,7 +249,7 @@ internal sealed partial class Files : IDisposable {
         return r;
     }
     Map Read(Pins pin,string path,Map a){
-        var p=Locate(pin,path,false);var st=pin.Check(p);Require(!st.Dir);
+        var p=Locate(pin,path,false,true);var st=pin.Check(p);Require(!st.Dir);
         string fmt=Str(a,"format","auto"),version=Str(a,"version","");
         Require(fmt=="auto"||fmt=="utf-8"||fmt=="base64",Invalid);
         long offset=Num(a,"offset");Require(offset<=st.Size,Invalid);
@@ -244,8 +279,8 @@ internal sealed partial class Files : IDisposable {
     // executable code, application preferences or shell integration files.
     static void DataName(string p){
         Require(Regex.IsMatch(Path.GetExtension(p),
-            @"^\.(txt|md|markdown|csv|tsv|pdf|rtf|docx|xlsx|pptx|odt|ods|odp|png|jpe?g|gif|bmp|webp|tiff?|heic|avif|mp[34]|m4[av]|flac|wav|ogg|mov|mkv|webm|srt|vtt|zip|7z|rar|tar|gz)$",
-            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant),"写入和移动仅支持普通文档、图片、音视频或压缩文件。");
+            @"^\.(txt|md|markdown|csv|tsv|pdf|rtf|docx|xlsx|pptx|odt|ods|odp|png|jpe?g|gif|bmp|webp|ico|woff2?|tiff?|heic|avif|mp[34]|m4[av]|flac|wav|ogg|mov|mkv|webm|srt|vtt|zip|7z|rar|tar|gz)$",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant),"仅支持普通文档、项目源码、扩展清单、图片、音视频或压缩文件。");
     }
     static void DataHeader(Stream stream) {
         int x=stream.ReadByte(),y=stream.ReadByte();
@@ -289,7 +324,7 @@ internal sealed partial class Files : IDisposable {
     void Drop(){if(upload!=null)upload.Body.Dispose();upload=null;}
     public void Dispose(){Drop();disposed=true;}
     Map Write(Pins pin,string path,string p,Map args){
-        DataName(p);
+        EditName(p);
         var expected=Str(args,"expected_version");var format=Str(args,"encoding","utf-8");
         var offset=Num(args,"offset");var id=Str(args,"upload_id","");var content=Str(args,"content");
         Require(format=="utf-8"||format=="base64",Invalid);
@@ -311,12 +346,12 @@ internal sealed partial class Files : IDisposable {
         Require(offset+bytes.Length<=128L*1024*1024,"单个文件最多写入 128 MiB。");
         upload.Body.Write(bytes,0,bytes.Length);
         if(!final){
-            var pending=Result(path);pending["upload_id"]=upload.Id;pending["next_offset"]=upload.Body.Length;pending["final"]=false;return pending;
+            var pending=Result(path);pending["upload_id"]=upload.Id;pending["next_offset"]=upload.Body.Length;pending["published"]=pending["final"]=false;return pending;
         }
         var tmp=Path.Combine(Parent(p),".qs-"+Key()+".tmp");
         string backup=null,backupPath=null;bool staged=false;
         try{
-            upload.Body.Position=0;DataHeader(upload.Body);
+            upload.Body.Position=0;EditHeader(upload.Body,p);
             using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 staged=true;upload.Body.CopyTo(f);f.Flush(true);
             }
@@ -329,7 +364,7 @@ internal sealed partial class Files : IDisposable {
                 if(backupPath!=null)try{if(Missing(p))File.Move(backupPath,p);}catch{}
                 throw;
             }
-            var r=Changed(pin,path,p);r["final"]=true;r["size"]=upload.Body.Length;r["next_offset"]=null;
+            var r=Changed(pin,path,p);r["published"]=r["final"]=true;r["size"]=upload.Body.Length;r["next_offset"]=null;
             if(backup!=null)r["backup_id"]=backup;return r;
         }finally{
             Drop();
@@ -343,7 +378,7 @@ internal sealed partial class Files : IDisposable {
             if(name=="win_list")return ListDir(pin,path,a);
             if(name=="win_read")return Read(pin,path,a);
             Require(write,"当前位置仅允许读取。");
-            var p=Locate(pin,path,true);
+            var p=Locate(pin,path,true,name!="win_mkdir");
             if(name=="win_write")return Write(pin,path,p,a);
             if(name=="win_mkdir"){
                 NewTarget(p);Directory.CreateDirectory(p);pin.Check(p,true);return Changed(pin,path,p);
@@ -351,22 +386,25 @@ internal sealed partial class Files : IDisposable {
             if(name=="win_restore"){
                 NewTarget(p);
                 var src=Archive(pin,p,Str(a,"backup_id"),false);var st=pin.Check(src);
-                if(!st.Dir){DataName(p);using(var f=OpenRead(src))DataHeader(f);}
+                if(st.Dir)Require(Safe(Path.GetFileName(p)));
+                else{EditName(p);using(var f=OpenRead(src))EditHeader(f,p);}
                 Transfer(pin,st,p);return Changed(pin,path,p);
             }
             var before=Existing(pin,p,Str(a,"expected_version"));
+            if(before.Dir)Require(Safe(Path.GetFileName(p)));
             if(name=="win_delete"){
-                if(!before.Dir)DataName(p);
+                if(!before.Dir)EditName(p);
                 string id=Key();var dest=Archive(pin,p,id,true);Transfer(pin,before,dest);
                 var r=Result(path);r["backup_id"]=id;return r;
             }
             Require(name=="win_move",Invalid);
             var destination=Str(a,"destination");
             Require(destination.Split('/')[0]==path.Split('/')[0]);
-            var target=Locate(pin,destination,true);
+            var target=Locate(pin,destination,true,true);
+            if(before.Dir)Require(Safe(Path.GetFileName(target)));
             if(!before.Dir) {
-                DataName(target);Require(Path.GetExtension(target).Equals(Path.GetExtension(p),CI),"移动文件必须保留原扩展名。");
-                using(var f=OpenRead(p))DataHeader(f);
+                EditName(target);Require(Path.GetExtension(target).Equals(Path.GetExtension(p),CI),"移动文件必须保留原扩展名。");
+                using(var f=OpenRead(p))EditHeader(f,p);
             }
             Transfer(pin,before,target);return Changed(pin,destination,target);
         }

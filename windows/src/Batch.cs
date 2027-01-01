@@ -96,7 +96,7 @@ internal sealed partial class Files {
     internal Map LocalHash(Map a,Func<bool> live){
         string path=Str(a,"path"),revision=Str(a,"version");
         using(var pin=new Pins()){
-            var p=Locate(pin,path,false);var entry=pin.Check(p);
+            var p=Locate(pin,path,false,true);var entry=pin.Check(p);
             Require(entry.Version==revision&&!entry.Dir,Stale);
             Require(entry.Size<=256L*1024*1024,"单次摘要上限 256 MiB。");
             var digest=DigestFile(path,revision,()=>Require(live()),n=>{});
@@ -106,8 +106,8 @@ internal sealed partial class Files {
     }
     string DigestFile(string path,string expected,Action check,Action<long> report){
         using(var pin=new Pins()){
-            string p=Locate(pin,path,false);
-            DataName(p);Require(pin.Check(p).Version==expected,Stale);
+            string p=Locate(pin,path,false,true);
+            EditName(p);Require(pin.Check(p).Version==expected,Stale);
             using(var f=OpenRead(p))using(var h=SHA256.Create()){
                 DataHeader(f);
                 var b=new byte[1048576];int n;

@@ -18,13 +18,13 @@
 
 安装包未使用发布者证书签名，Mac 应用使用临时签名，未经 Apple 公证。请保持系统安全检查开启。遇到来源警告时先核对来源和校验值。
 
-## Mac 开发文件 · 4.5.2
+## Mac 和 Windows 开发文件 · 4.5.3
 
-在「连接与授权」勾选「完全读写（含源码和扩展清单）」，核对共享范围并连接 OpenAI。现有的可写文件夹和已授权可写磁盘都支持直接编辑，无需再次选择开发目录。只读位置及备用线路继续只读。选择整个 Mac 时，所有可写位置都在此范围内。已加载的扩展可能在重新加载后使用修改过的代码。
+在客户端勾选「完全读写（含源码和扩展清单）」，核对共享范围并连接 OpenAI。现有的可写文件夹和已授权可写磁盘都支持直接编辑，无需再次选择开发目录。只读位置及备用线路继续只读。选择整个 Mac 或 Windows 全部磁盘时，授权范围内的可写位置都支持这些操作。已加载的扩展可能在重新加载后使用修改过的代码。
 
-- 在 `device_context` 或 `mac_status` 的 `source_write_roots` 查看可写入源码的位置。使用 `file_write` 或 `mac_write` 新建或按版本更新 UTF-8 文本，包括 `manifest.json`、`service-worker.js`、`config.js`、`tsconfig.json`、HTML、CSS 和源码文件。创建用 `expected_version=new`，覆盖前先读取当前版本。覆盖成功后可用返回的 `backup_id` 找回原件。
-- `project_build` 可检查浏览器扩展的入口文件、内容脚本、样式、设置页和图标，并可按清单打包。识别扩展清单后无需提供首页。检查不执行源码，也不能代替浏览器的安装验证。首次加载和浏览器权限变更由本人在浏览器内完成。
-- 不开放系统目录、已安装应用、浏览器配置、启动项和凭据。Windows 4.5.2 仅同步版本号。
+- 在 `device_context`（旧接口 `mac_status` 和 `win_status`）的 `source_write_roots` 查看可写入源码的位置。使用 `file_write`（旧接口 `mac_write` 和 `win_write`） 新建或按版本更新 UTF-8 文本，包括 `manifest.json`、`service-worker.js`、`config.js`、`tsconfig.json`、HTML、CSS 和源码文件。创建用 `expected_version=new`，覆盖前先读取当前版本。覆盖成功后可用返回的 `backup_id` 找回原件。
+- `project_build` 可检查浏览器扩展的入口文件、内容脚本、样式、设置页和图标，并可按清单打包。项目根目录含 Manifest V2 或 V3 清单时无需提供首页。指定已授权位置下的项目子目录，选择 check、test 或 build，构建目标为项目外的新 ZIP。确认后用 `task_status` 核对结果。检查不执行源码，也不能代替浏览器的安装验证。首次加载和浏览器权限变更由本人在浏览器内完成。
+- 不开放系统目录、已安装应用、浏览器配置、启动项和凭据。
 
 ## Mac 日常使用 · 4.5.0
 

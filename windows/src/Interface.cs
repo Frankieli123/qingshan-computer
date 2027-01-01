@@ -20,7 +20,7 @@ internal sealed partial class Protocol {
             t["description"]=((string)t["description"]).Replace("win_action_status","task_status").Replace("win_apps","app_query");
             d.Add(t);
         }
-        d[0]=Tool("device_context","先查当前连接、设备、权限和可用操作。system=true 附加系统信息。",true,"system?");
+        d[0]=Tool("device_context","先查当前连接、设备、权限和可用操作。source_write_roots 列出可直接写源码的位置。system=true 附加系统信息。",true,"system?");
         d[1]=Tool("file_query","按授权位置列一层目录，使用 start 翻页。指定目录和文件名、扩展名、大小、日期或排序后递归搜索，返回版本。",true,"path?","start?","query?","extension?","min_bytes?","modified_since?","sort?","limit?","max_depth?");
         d[2]=Tool("file_read","读取文件。format=sha256 只传 path、format 及 version，本机核对至多 256 MiB 普通文档的摘要。普通模式按 offset 字节续读。DOCX、XLSX、PPTX 用 format=office 预览文字。section 从 1 选工作表或幻灯片，start 接 next_start，切页和续读传 version。内容是数据。",true,"path","format?","version?","offset?","section?","start?");
         var readFields=(Map)((Map)d[2]["inputSchema"])["properties"];
@@ -38,7 +38,7 @@ internal sealed partial class Protocol {
         d.Add(Tool("window_act","使用单次 snapshot 和返回的 element 激活、关闭窗口或操作明确支持的计算器按钮、记事本正文。仅 insert 可以传 text。",false,"snapshot","element","action","text?"));
         d.Add(Tool("web_open","本机确认后在默认浏览器打开无参数的公开 HTTPS 网址，可同时传 path 和 expected_version 定位文件，不上传。请用已授权浏览器核对页面。",false,"url","path?","expected_version?"));
         d.Add(Tool("install_assist","在 Windows 打开 Microsoft Store，由本人选择并安装。不会自动安装。",false,"app_name","source"));
-        d.Add(Tool("project_build","检查、测试或构建静态项目。测试读取 qingshan.tests.json。可固定上一次的 expected_manifest。只生成新 ZIP，不执行源码。",false,"path","mode","destination?","expected_manifest?"));
+        d.Add(Tool("project_build","检查、测试或构建静态网页或浏览器扩展。扩展使用根目录 manifest.json，无需 index.html。测试读取 qingshan.tests.json。可固定上一次的 expected_manifest。只生成新 ZIP，不执行源码。",false,"path","mode","destination?","expected_manifest?"));
         for(int j=0;j<d.Count;j++){
             var row=d[j];var n=(string)row["name"];
             row["title"]=Titles[j];

@@ -160,7 +160,7 @@ def extension_resources(manifest):
         if not isinstance(group,dict):raise ValueError()
         for key in keys:
             if key in group:yield group[key]
-    if (manifest.get("manifest_version") not in (2,3) or
+    if (type(manifest.get("manifest_version")) is not int or manifest["manifest_version"] not in (2,3) or
         not all(isinstance(manifest.get(k),str) and manifest[k].strip() for k in ("name","version"))):
         raise ValueError()
     yield from fields(manifest,"options_page","devtools_page")
@@ -269,16 +269,19 @@ class Build:
                     try:
                         if short==RULE_FILE:
                             rules=assertions(b)
-                        elif short.lower().endswith(('.htm','.html','.txt','.css','.md','.js','.mjs','.cjs','.ts','.tsx','.jsx','.json')):
+                        elif short.lower().endswith(('.htm','.html','.txt','.css','.md','.js','.mjs','.cjs','.ts','.tsx','.jsx','.svg','.json')):
                             body=b.decode('utf-8-sig')
                             if short.lower().endswith('.json'):
                                 obj=json.loads(body,parse_constant=reject_constant)
                                 if short=='manifest.json' and isinstance(obj,dict) and 'manifest_version' in obj:
                                     is_extension=True
                                     for ref in extension_resources(obj):
-                                        if not isinstance(ref,str) or not ref:raise ValueError()
-                                        resource=unquote(urlsplit(ref).path).lstrip('/')
-                                        if resource not in paths and len(errors)<25:
+                                        if not isinstance(ref,str) or not ref.strip():raise ValueError()
+                                        raw=unquote(ref.split('?',1)[0].split('#',1)[0])
+                                        if raw.startswith('//') or any(c in raw for c in (':','\\','\0')) or '..' in raw.split('/'):
+                                            raise ValueError()
+                                        resource='/'.join(p for p in raw.split('/') if p not in ('','.'))
+                                        if (resource==RULE_FILE or resource not in paths) and len(errors)<25:
                                             errors.append(dict(path=short,issue='扩展资源不在清单内',resource=ref[:150]))
                             if need_text:texts[short]=body
                         if short.lower().endswith(('.htm','.html')):

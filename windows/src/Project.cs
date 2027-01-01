@@ -12,7 +12,7 @@ namespace Qingshan {
 // Static data only. No build scripts, process launching, dependency resolution or network access.
 internal sealed partial class Files {
     const string Rules="qingshan.tests.json";
-    static readonly string[] TextTypes={"html","htm","js","mjs","json","css","txt","md"};
+    static readonly string[] TextTypes={"html","htm","js","mjs","cjs","jsx","ts","tsx","svg","json","css","txt","md"};
     static readonly string[] SiteTypes=TextTypes.Concat("png jpg jpeg gif ico webp avif woff woff2".Split(' ')).ToArray();
     static string Suffix(string p){return Path.GetExtension(p).TrimStart('.').ToLowerInvariant();}
     static string Hex(byte[] hash){return BitConverter.ToString(hash).Replace("-","").ToLowerInvariant();}
@@ -31,12 +31,11 @@ internal sealed partial class Files {
                 foreach(var child in Directory.EnumerateFileSystemEntries(dir)){
                     check();Require(++seen<=3000,"静态项目最多扫描 3000 项。");
                     var leaf=Path.GetFileName(child);var ext=Suffix(leaf);
-                    bool script=ext=="js"||ext=="mjs";
-                    if(!Safe(script?Path.ChangeExtension(leaf,"txt"):leaf)){skipped++;continue;}
+                    if(!VisibleFile(leaf)){skipped++;continue;}
                     Item row;
                     try{row=pin.Check(child);}catch(Policy){skipped++;continue;}
                     if(row.Dir){
-                        if(script){skipped++;continue;}
+                        if(!Safe(leaf)){skipped++;continue;}
                         Require(depth<8,"静态目录超出 8 层。");walk(child,depth+1);continue;
                     }
                     if(!SiteTypes.Contains(ext)){skipped++;continue;}
@@ -102,7 +101,7 @@ internal sealed partial class Files {
             }
             if(text[i]=='"')return ReadString();
             foreach(string literal in new[]{"false","true","null"})if(String.CompareOrdinal(text,i,literal,0,literal.Length)==0){i+=literal.Length;return null;}
-            var m=Number.Match(text,i);Must(m.Success);i+=m.Length;return null;
+            var m=Number.Match(text,i);Must(m.Success);i+=m.Length;return m.Value=="2"?2:m.Value=="3"?3:0;
         }
         internal object Parse(string raw){text=raw;var parsed=Value(0);Space();Must(i==text.Length);return parsed;}
     }
@@ -128,13 +127,59 @@ internal sealed partial class Files {
             yield return Uri.UnescapeDataString(new Uri(current,v).AbsolutePath.TrimStart('/'));
         }
     }
+    static Map Group(Map row,string key){
+        if(!row.ContainsKey(key))return new Map();
+        var group=row[key] as Map;if(group==null)throw new FormatException();
+        return group;
+    }
+    static IEnumerable<object> ArrayField(Map row,string key){
+        if(!row.ContainsKey(key))return new object[0];
+        var values=row[key] as List<object>;if(values==null)throw new FormatException();
+        return values;
+    }
+    static IEnumerable<object> Fields(Map row,params string[] keys){
+        foreach(string key in keys)if(row.ContainsKey(key))yield return row[key];
+    }
+    // Same entry points as macos/local_ops.py. No requests or script execution.
+    static IEnumerable<object> ExtensionResources(Map row){
+        object version=row["manifest_version"];
+        if(!Object.Equals(version,2)&&!Object.Equals(version,3))throw new FormatException();
+        foreach(string key in new[]{"name","version"})
+            if(!row.ContainsKey(key)||String.IsNullOrWhiteSpace(row[key] as string))throw new FormatException();
+        foreach(var f in Fields(row,"options_page","devtools_page"))yield return f;
+        var background=Group(row,"background");
+        foreach(var f in Fields(background,"service_worker","page"))yield return f;
+        foreach(var f in ArrayField(background,"scripts"))yield return f;
+        foreach(var f in Fields(Group(row,"options_ui"),"page"))yield return f;
+        foreach(var f in Fields(Group(row,"side_panel"),"default_path"))yield return f;
+        foreach(var key in new[]{"action","browser_action","page_action"}){
+            var action=Group(row,key);
+            foreach(var f in Fields(action,"default_popup"))yield return f;
+            if(action.ContainsKey("default_icon")&&action["default_icon"] is string)yield return action["default_icon"];
+            else foreach(var f in Group(action,"default_icon").Values)yield return f;
+        }
+        foreach(var f in Group(row,"icons").Values)yield return f;
+        foreach(var item in ArrayField(row,"content_scripts")){
+            var script=item as Map;if(script==null)throw new FormatException();
+            foreach(var f in ArrayField(script,"js"))yield return f;
+            foreach(var f in ArrayField(script,"css"))yield return f;
+        }
+    }
+    static string ExtensionPath(string value){
+        if(String.IsNullOrWhiteSpace(value))throw new FormatException();
+        var path=Uri.UnescapeDataString(value.Split('?', '#')[0]);
+        if(path.StartsWith("//",StringComparison.Ordinal)||path.IndexOfAny(new[]{':','\\','\0'})>=0)throw new FormatException();
+        var parts=path.Split('/');
+        if(parts.Contains(".."))throw new FormatException();
+        return String.Join("/",parts.Where(x=>x!=""&&x!="."));
+    }
     internal Map Project(Map a,Map plan,Action check,Action<long,int,string> progress){
         var inventory=(SortedDictionary<string,string>)plan["inventory"];var path=Str(a,"path");var mode=Str(a,"mode");
         var hashes=new SortedDictionary<string,string>(StringComparer.Ordinal);
         var text=new Dictionary<string,string>(StringComparer.Ordinal);var rules=new List<Map>();
         var issues=new List<Map>();long bytes=0;int passed=0,run=0;
         Action<string,string> issue=(p,x)=>{if(issues.Count<25)issues.Add(Json.Obj("path",p,"issue",x));};
-        if(!inventory.ContainsKey("index.html"))issue("index.html","缺少首页");
+        bool extension=false;
         if(mode=="test"&&!inventory.ContainsKey(Rules))issue(Rules,"缺少测试清单");
         var result=Json.Obj("checked",inventory.Count-(inventory.ContainsKey(Rules)?1:0),"skipped",plan["skipped"],"executed",false,"published",false);
         using(var pin=new Pins()){
@@ -163,6 +208,19 @@ internal sealed partial class Files {
                                 var body=Utf.GetString(b);if(body.StartsWith("\ufeff",StringComparison.Ordinal))body=body.Substring(1);
                                 if(ext=="json"){
                                     var parsed=new StaticJson().Parse(body);
+                                    var obj=parsed as Map;
+                                    if(shortName=="manifest.json"&&obj!=null&&obj.ContainsKey("manifest_version")){
+                                        extension=true;
+                                        foreach(var entry in ExtensionResources(obj)){
+                                            string resource=entry as string;
+                                            string key=ExtensionPath(resource);
+                                            if(key==Rules||!inventory.ContainsKey(key)){
+                                                if(issues.Count>=25)break;
+                                                issues.Add(Json.Obj("path",shortName,"issue","扩展资源不在清单内",
+                                                    "resource",resource.Substring(0,Math.Min(resource.Length,150))));
+                                            }
+                                        }
+                                    }
                                     if(shortName==Rules)rules=ReadRules(parsed,b.Length);
                                 }
                                 if(ext=="html"||ext=="htm")foreach(var r in Resources(shortName,body)){
@@ -181,6 +239,7 @@ internal sealed partial class Files {
                             bytes+=b.Length;progress(bytes,hashes.Count,"checking_files");
                         }
                     }
+                    if(!extension&&!inventory.ContainsKey("index.html"))issue("index.html","缺少首页");
                     var manifest=Hash(String.Concat(hashes.Select(t=>t.Value+"  "+t.Key+"\n")));
                     if(Str(a,"expected_manifest",manifest)!=manifest)issue(".","内容与指定清单不一致");
                     if(mode!="check")foreach(var rule in rules){
