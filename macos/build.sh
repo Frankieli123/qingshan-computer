@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "$(uname -s)" = Darwin
-version=4.4.1
+version=4.5.0
 name="晴山文件连接.app"
 target="dist/Qingshan-Mac-$version.pkg"
 mkdir -p dist
@@ -11,12 +11,16 @@ trap 'rm -rf "$work"' EXIT
 app="$work/root/Applications/$name/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 for arch in arm64 x86_64; do
-  xcrun swiftc -swift-version 5 -parse-as-library -target "$arch-apple-macosx13.0" -O Qingshan.swift Updates.swift -o "$work/ui-$arch"
+  xcrun swiftc -swift-version 5 -parse-as-library -target "$arch-apple-macosx13.0" -O Qingshan.swift Preferences.swift Updates.swift -o "$work/ui-$arch"
 done
 xcrun lipo -create "$work/ui-arm64" "$work/ui-x86_64" -output "$app/MacOS/Qingshan"
 xcrun lipo "$app/MacOS/Qingshan" -verify_arch arm64 x86_64
-xcrun swiftc -swift-version 5 -parse-as-library Updates.swift ../tests/UpdateTests.swift -o "$work/check"
+xcrun swiftc -swift-version 5 -parse-as-library Preferences.swift Updates.swift ../tests/UpdateTests.swift -o "$work/check"
 "$work/check"
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  xcrun swiftc -swift-version 5 -parse-as-library -D QS_WINDOW_TEST Qingshan.swift Preferences.swift Updates.swift ../tests/MacWindowTests.swift -o "$work/window-check"
+  /usr/bin/python3 -c 'import subprocess,sys; subprocess.run([sys.argv[1]],timeout=45,check=True)' "$work/window-check"
+fi
 cp ./*.py "$app/Resources/"
 mkdir "$work/AppIcon.iconset"
 for size in 16 32 128 256 512; do

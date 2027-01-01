@@ -1,4 +1,4 @@
-"""晴山 4.4.1. A single foreground session owned by the visible Mac app.
+"""晴山 4.5.0. A single foreground session owned by the visible Mac app.
 
 stdin: one JSON configuration line. The caller keeps its pipe open while
 sharing. EOF, any more input, or termination signals revoke access.
@@ -134,7 +134,7 @@ class Session:
         require(python in PYTHONS and os.path.isfile(python) and os.access(python,os.X_OK),
                 "需要 Python 3.9 或更新版本。")
         require(isinstance(cfg,dict),"连接配置格式错误，请检查安装是否完整。")
-        for field in ("check","renew","backup","all_mac","write_test"):
+        for field in ("check","renew","backup","all_mac","write_test","reconnect"):
             require(type(cfg.get(field,False)) is bool,
                     "连接选项格式异常（%s）。请确认窗口与文件服务版本一致。"%field)
         self.python=python
@@ -150,6 +150,7 @@ class Session:
         # all_mac records the user's frozen GUI selection. It never triggers
         # discovery or adds new disks, not even on automatic reconnect.
         self.all_mac=cfg.get("all_mac",False)
+        self.reconnect=not self.check_only and not self.backup and cfg.get("reconnect",True)
         self.renew=not self.check_only and not self.backup and cfg.get("renew",False)
         self.roots=[]
         raw=cfg.get("roots")
@@ -350,7 +351,7 @@ class LocalReader:
                         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         try:
             hello=self.request("initialize",dict(protocolVersion="2025-06-18",capabilities={},
-                               clientInfo={"name":"qingshan-local","version":"4.4.1"}))
+                               clientInfo={"name":"qingshan-local","version":"4.5.0"}))
             require(hello["protocolVersion"]=="2025-06-18")
             self.send({"jsonrpc":"2.0","method":"notifications/initialized"})
             tools=self.request("tools/list",{})
@@ -656,6 +657,8 @@ def official_attempt(session):
                         emit("ready","官方客户端已就绪。"+extra+session.note)
                         since=now
                 elif ready or (outcome.network_tick and not network_reported):
+                    if not session.reconnect:
+                        raise Notice("网络连接已中断。自动重连已关闭，请手动连接。")
                     emit("retry","官方网络连接暂时不可用，正在等待恢复。")
                     network_reported=True
                 ready=healthy
@@ -692,11 +695,15 @@ def official(session):
         session.inspect()
         if official_attempt(session):
             attempts=0
+        session.inspect()
+        if not session.reconnect:
+            raise Notice("连接已结束。自动重连已关闭，请手动连接。")
         delay=RETRIES[min(attempts,len(RETRIES)-1)]
         emit("retry","官方客户端暂时离线，将在 %d 秒后重连。"%delay)
         session.wait(delay)
         attempts+=1
         # Never reopen a changed location or restore an old file request.
+        session.inspect()
         preflight(session)
 
 def backup_module():

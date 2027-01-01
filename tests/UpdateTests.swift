@@ -1,7 +1,34 @@
 import Foundation
 
 @main struct UpdateTests {
-    static func main() throws {
+    @MainActor static func main() throws {
+        let suite="Qingshan.tests."+UUID().uuidString
+        let prefs=UserDefaults(suiteName:suite)!
+        defer {prefs.removePersistentDomain(forName:suite)}
+        precondition(!Updates.shouldDownload(prefs))
+        prefs.set(true,forKey:"autoDownload")
+        precondition(!Updates.shouldDownload(prefs))
+        prefs.set(true,forKey:"autoCheck")
+        precondition(Updates.shouldDownload(prefs))
+        let root:[String:Any]=["name":"文稿","path":"/tmp/test","dev":123,"ino":7,"locked":false,
+                               "volume":false,"key":"discard","tunnel_id":"discard","session":"discard"]
+        Choices.store([root],all:true,write:true,renew:true,backup:false,in:prefs)
+        let saved=Choices.load(from:prefs)!
+        let rows=saved["rows"] as! [[String:Any]]
+        precondition(rows.count==1 && rows[0].count==6 && saved["write"] as? Bool == true)
+        precondition(!String(data:prefs.data(forKey:Choices.key)!,encoding:.utf8)!.contains("discard"))
+        Choices.store([root],all:false,write:true,renew:true,backup:true,in:prefs)
+        let limited=Choices.load(from:prefs)!
+        precondition(limited["write"] as? Bool == false && limited["renew"] as? Bool == false)
+        Choices.clear(in:prefs)
+        precondition(Choices.load(from:prefs)==nil)
+        precondition(ShareState.stopOnClose(active:true,checking:false,keep:false))
+        precondition(!ShareState.stopOnClose(active:true,checking:false,keep:true))
+        precondition(ShareState.stopOnClose(active:true,checking:true,keep:true))
+        precondition(ShareState.phase("retry",current:"已连接")=="正在重连")
+        precondition(ShareState.phase("ready",current:"正在停止")=="正在停止")
+        precondition(ShareState.phase("ready",current:"正在重连")=="已连接")
+        print("PASS Mac private selections, close behavior, retry states and update consent")
         let asset:[String:Any]=["name":"Qingshan-Mac-4.10.0.pkg","state":"uploaded","size":3,"browser_download_url":ReleaseInfo.site+"/releases/download/v4.10.0/Qingshan-Mac-4.10.0.pkg","digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]
         var release:[String:Any]=["tag_name":"v4.10.0","assets":[asset],"draft":false,"prerelease":false]
         func parse() throws -> ReleaseInfo { try ReleaseInfo.parse(JSONSerialization.data(withJSONObject:release)) }

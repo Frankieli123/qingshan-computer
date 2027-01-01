@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Security
+import ServiceManagement
 
 enum Vault {
     static var query:[String:Any] {
@@ -41,7 +42,7 @@ enum Local {
         child.standardError=FileHandle.nullDevice
         return child
     }
-    static func preview(_ manual:[String]?,write:Bool) throws->Row {
+    static func preview(_ manual:[String]?,write:Bool,restore:[Row]?=nil) throws->Row {
         let props:[URLResourceKey]=[.volumeIsLocalKey,.volumeIsReadOnlyKey,.volumeUUIDStringKey]
         let mounts=(FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys:props,options:.skipHiddenVolumes) ?? []).map {url -> Row in
             let v=try? url.resourceValues(forKeys:Set(props))
@@ -49,6 +50,7 @@ enum Local {
         }
         var config:Row=["mounts":mounts,"full":write]
         if let manual=manual{config["manual"]=manual}
+        if let restore=restore{config["restore"]=restore}
         let child=try process("locations")
         let input=Pipe(),output=Pipe()
         child.standardInput=input;child.standardOutput=output
@@ -77,6 +79,63 @@ enum Local {
     @Published var phase="未连接"
     @Published var active=false
     @Published var selecting=false
+    @Published var screen=0
+    @Published var keep=UserDefaults.standard.bool(forKey:"qKeepWindowClosed") {
+        didSet {UserDefaults.standard.set(keep,forKey:"qKeepWindowClosed")}
+    }
+    @Published var reconnect=UserDefaults.standard.object(forKey:"qReconnect") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(reconnect,forKey:"qReconnect")}
+    }
+    @Published var rememberChoices=UserDefaults.standard.bool(forKey:"qRememberChoices") {
+        didSet {
+            UserDefaults.standard.set(rememberChoices,forKey:"qRememberChoices")
+            if !rememberChoices {Choices.clear()}
+        }
+    }
+    @Published var login=SMAppService.mainApp.status
+    @Published var loginNotice=""
+    @Published var checking=false
+    @Published var preparingInstall=false
+    weak var mainWindow:NSWindow?
+    func refreshLogin() {login=SMAppService.mainApp.status}
+    func setLogin(_ on:Bool) {
+        loginNotice=""
+        do {
+            if on {try SMAppService.mainApp.register()}
+            else {try SMAppService.mainApp.unregister()}
+        } catch {
+            loginNotice="未能更改登录项。请检查系统设置中的「登录项」和应用安装位置。"
+        }
+        refreshLogin()
+    }
+    func clearSelection(){
+        Choices.clear()
+        roots=[];full=false;write=false;renew=false
+        status="已清空共享位置和保存的选择。"
+    }
+    func restoreChoices(){
+        guard rememberChoices,let saved=Choices.load(),let rows=saved["rows"] as? [Row],
+              !active,!selecting,roots.isEmpty else{return}
+        selecting=true
+        status="正在核对上次选择的文件夹和磁盘…"
+        Task {
+            defer {selecting=false}
+            do {
+                let result=try await Task.detached {try Local.preview(nil,write:false,restore:rows)}.value
+                guard rememberChoices,!active,let fresh=result["roots"] as? [Row],fresh.count==rows.count else {
+                    status="位置或权限已变化。请重新选择，当前未共享。";return
+                }
+                roots=fresh;full=saved["all"] as? Bool == true
+                backup=saved["backup"] as? Bool == true
+                write = !backup && saved["write"] as? Bool == true
+                renew = !backup && saved["renew"] as? Bool == true
+                status="已恢复上次的 \(fresh.count) 个位置。核对清单并确认连接后才会共享。"
+            } catch {status="未能核对上次的位置。请重新选择，当前未共享。"}
+        }
+    }
+    func closed(){
+        if ShareState.stopOnClose(active:active,checking:checking,keep:keep){stop()}
+    }
     var task:Process?
     var pipe:Pipe?
     private var generation=0
@@ -108,17 +167,18 @@ enum Local {
     }
     func forget(){
         guard Vault.erase() else{status="钥匙串未允许删除。";return}
-        secret="";tunnel="";remember=false
+        secret="";tunnel="";remember=false;rememberChoices=false;domain="";backup=false
+        clearSelection();UserDefaults.standard.removeObject(forKey:"qBackup")
         UserDefaults.standard.removeObject(forKey:"qTunnel")
         UserDefaults.standard.removeObject(forKey:"qRemember")
         status="已清除保存的隧道信息。"
     }
     func launch(check:Bool){
-        guard !active && !selecting && !roots.isEmpty else{return}
+        guard !active && !selecting && !preparingInstall && !roots.isEmpty else{return}
         var rows=roots
         for i in rows.indices{rows[i]["writable"]=write && !backup && rows[i]["locked"] as? Bool != true}
         let route=backup ? domain : "OpenAI · "+String(tunnel.suffix(6))
-        var config:Row=["check":check,"roots":rows,"renew":renew && !backup,"all_mac":full,"backup":backup && !check]
+        var config:Row=["check":check,"roots":rows,"renew":renew && !backup,"all_mac":full,"backup":backup && !check,"reconnect":reconnect && !backup]
         if !check {
             if backup {
                 guard !domain.isEmpty else{status="请填写自有只读备用服务域名。";return}
@@ -132,8 +192,10 @@ enum Local {
             let alert=NSAlert()
             alert.messageText="允许本次共享 \(rows.count) 个位置？"
             let access=write && !backup ? "普通文件可以修改、覆盖和移入恢复区。" : "仅读取普通文件。"
-            let duration=renew && !backup ? "本机窗口保持开启时自动续期。" : "最长 24 小时。"
-            alert.informativeText="目标 \(route)\n\(access)\n\(duration)\n确认下方目录和工作区可信。"
+            let duration=renew && !backup ? "应用运行期间自动续期。" : "最长 24 小时。"
+            let closing=keep ? "关闭窗口后仍共享。请从菜单栏停止或退出。" : "关闭窗口即停止共享。"
+            let retry = !backup && reconnect ? "断线时仅重连本次位置。" : ""
+            alert.informativeText="目标 \(route)\n\(access)\n\(duration)\n\(closing)\(retry)\n确认下方目录和工作区可信。"
             let scroll=NSScrollView(frame:NSRect(x:0,y:0,width:385,height:120))
             let list=NSTextView(frame:scroll.contentView.bounds)
             list.isEditable=false;list.isVerticallyResizable=true;list.autoresizingMask=[.width]
@@ -159,7 +221,7 @@ enum Local {
             let input=Pipe(),output=Pipe()
             child.standardInput=input;child.standardOutput=output
             try child.run()
-            task=child;pipe=input;active=true
+            task=child;pipe=input;active=true;checking=check
             generation+=1
             let ticket=generation
             phase=check ? "自检中":"连接中";status="正在核对授权位置…"
@@ -179,9 +241,12 @@ enum Local {
                            let msg=result["message"] as? String, let state=result["state"] as? String {
                             DispatchQueue.main.async{ [weak self] in
                                 guard let owner=self,owner.generation==ticket else{return}
+                                guard owner.phase != "正在停止" else{return}
                                 owner.status=msg
-                                if ["ready","connected"].contains(state){owner.phase="已连接"}
-                                if state=="starting"{owner.phase="连接中"}
+                                owner.phase=ShareState.phase(state,current:owner.phase)
+                                if !check && (state=="ready" || state=="connected") && owner.rememberChoices {
+                                    Choices.store(owner.roots,all:owner.full,write:owner.write,renew:owner.renew,backup:owner.backup)
+                                }
                             }
                         }
                     }
@@ -190,25 +255,25 @@ enum Local {
                 DispatchQueue.main.async{ [weak self] in
                     guard let owner=self,owner.generation==ticket else{return}
                     if owner.status=="正在核对授权位置…"{owner.status="未收到服务响应。请检查 Python 3.9+、运行环境与系统权限。"}
-                    owner.phase="未连接";owner.active=false;owner.pipe=nil;owner.task=nil
+                    if owner.phase=="正在停止"{owner.status="已停止，本次共享已结束。"}
+                    owner.phase="未连接";owner.active=false;owner.checking=false;owner.pipe=nil;owner.task=nil
                 }
             }
         }catch{status="服务启动失败，请检查 Python 3.9+ 是否可用。"}
     }
     func stop(){
         guard active else{return}
-        phase="正在停止"
+        phase="正在停止";status="正在撤销本次共享…"
         try? pipe?.fileHandleForWriting.close()
         if let task=task,task.isRunning{task.terminate()}
     }
 }
 
 struct ControlPanel:View {
-    @StateObject private var pc=Computer()
-    @StateObject private var updates=Updates()
+    @ObservedObject var pc:Computer
+    @ObservedObject var updates:Updates
     @AppStorage("autoCheck") private var auto=false
-    @State private var screen=0
-    @State private var started=false
+    @AppStorage("autoDownload") private var automaticDownload=false
     private let tint=Color(red:0.09,green:0.46,blue:0.39)
     var body:some View {
         VStack(alignment:.leading,spacing:16){
@@ -218,14 +283,16 @@ struct ControlPanel:View {
                 Spacer()
                 Text(pc.phase).foregroundColor(tint).font(.headline)
             }
-            Picker("",selection:$screen){
+            Picker("",selection:$pc.screen){
                 Text("连接与授权").tag(0)
+                Text("启动与连接").tag(2)
                 Text(updates.item == nil ? "软件更新" : "软件更新  •").tag(1)
             }.pickerStyle(.segmented).labelsHidden()
-            if screen==0{connection}else{updatePage}
-        }.padding(26).frame(width:640,height:570,alignment:.topLeading).tint(tint)
-        .onAppear{if !started{started=true;if auto{updates.check()}}}
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)){_ in pc.stop()}
+            if pc.screen==0{connection}else if pc.screen==2{settings}else{updatePage}
+        }.padding(26).frame(width:640,height:602,alignment:.topLeading).tint(tint)
+        .background(WindowTracker(pc:pc))
+        .disabled(pc.preparingInstall)
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in pc.refreshLogin()}
     }
     var connection: some View {
         VStack(alignment:.leading,spacing:13){
@@ -251,7 +318,7 @@ struct ControlPanel:View {
                     Text("授权位置  \(pc.roots.count)").font(.headline);Spacer()
                     Button("选择文件夹"){pc.choose(all:false)}
                     Button("一键授权整个 Mac"){pc.choose(all:true)}
-                    Button("清空"){pc.roots=[];pc.full=false}
+                    Button("清空"){pc.clearSelection()}
                 }
                 List(pc.roots.indices,id:\.self){ i in
                     HStack{
@@ -266,6 +333,10 @@ struct ControlPanel:View {
                 }.disabled(pc.backup)
             }.disabled(pc.active || pc.selecting)
             Spacer(minLength:0)
+            if pc.active && !pc.checking {
+                Label(pc.keep ? "关窗后继续共享，可从菜单栏停止" : "关窗停止共享，菜单栏保留",systemImage:"menubar.rectangle")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Text(pc.status).font(.callout).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
             HStack{
                 Link("管理隧道",destination:URL(string:"https://platform.openai.com/settings/organization/tunnels")!)
@@ -277,6 +348,40 @@ struct ControlPanel:View {
             }.controlSize(.large)
         }.textFieldStyle(.roundedBorder)
     }
+    var settings: some View {
+        VStack(alignment:.leading,spacing:15){
+            Label("启动与窗口",systemImage:"menubar.rectangle").font(.headline)
+            Toggle("登录 Mac 时打开晴山文件连接",isOn:Binding(
+                get:{pc.login == .enabled || pc.login == .requiresApproval},
+                set:{pc.setLogin($0)}))
+            HStack {
+                Text(pc.login == .requiresApproval ? "需要你在系统设置中允许登录项。" :
+                     pc.loginNotice.isEmpty ? "登录时只打开应用，连接需要本机确认。" : pc.loginNotice)
+                Spacer()
+                Button("打开登录项"){SMAppService.openSystemSettingsLoginItems()}.buttonStyle(.link)
+            }.font(.callout).foregroundStyle(.secondary)
+            Divider()
+            Group {
+                Toggle("关闭主窗口后继续共享",isOn:$pc.keep)
+                Text("菜单栏可随时查看状态、停止共享或退出。关闭此选项后，关窗即停止本次共享。")
+                    .font(.callout).foregroundStyle(.secondary)
+                Divider()
+                Label("连接偏好",systemImage:"folder").font(.headline)
+                Toggle("记住本次确认的位置、线路和权限选项",isOn:$pc.rememberChoices)
+                Text("连接成功后在本机保存。下次打开会重新核对位置，不会加入新磁盘。关闭选项即清除这份记录。密钥仅由钥匙串开关管理。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Toggle("OpenAI 连接中断时自动重连",isOn:$pc.reconnect)
+                Text("仅在本次授权有效时重试。手动停止、退出应用、授权到期或目录变化后不会恢复共享。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }.disabled(pc.active || pc.selecting)
+            Spacer(minLength:0)
+            if pc.active { Text("如需更改共享偏好，请先停止当前连接。").font(.callout).foregroundStyle(.secondary) }
+            HStack {
+                Spacer()
+                Button("返回连接与授权"){pc.screen=0}.controlSize(.large)
+            }
+        }.padding(.top,4)
+    }
     var updatePage:some View {
         VStack(alignment:.leading,spacing:22){
             Spacer()
@@ -284,15 +389,32 @@ struct ControlPanel:View {
             Text("软件更新").font(.title.bold())
             Text(updates.message).textSelection(.enabled)
             if updates.busy {ProgressView().progressViewStyle(.linear)}
-            Toggle("每次打开晴山文件连接时自动检查正式版",isOn:$auto)
-            Text("下载后校验文件大小和 SHA-256。安装需停止共享并由你在本机确认。").font(.callout).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:10){
+                Toggle("启动时和运行期间每天检查正式版",isOn:$auto)
+                    .onChange(of:auto){ enabled in
+                        if !enabled {automaticDownload=false}
+                        else {updates.check(automatic:true)}
+                    }
+                Toggle("发现新版后自动下载并校验",isOn:$automaticDownload)
+                    .disabled(!auto)
+                    .onChange(of:automaticDownload){ on in
+                        if on && auto && updates.item != nil && updates.file==nil {updates.download()}
+                    }
+            }
+            Text("自动下载不会中断共享。确认安装时会停止共享，并打开 macOS 安装器。安装包尚未通过 Apple 公证，系统可能提示无法验证开发者。").font(.callout).foregroundStyle(.secondary)
             Spacer()
             HStack{
                 Link("查看发布记录",destination:URL(string:ReleaseInfo.site+"/releases")!)
                 Spacer()
                 if updates.file != nil {
-                    Button(pc.active ? "请先停止共享" : "退出并安装"){updates.install(stopped:!pc.active && !pc.selecting)}
-                        .disabled(pc.active || pc.selecting)
+                    if let url=updates.file {
+                        Button("在访达中显示"){NSWorkspace.shared.activateFileViewerSelecting([url])}
+                            .buttonStyle(.bordered)
+                    }
+                    Button(pc.active ? "停止共享并安装" : "退出并安装"){
+                        updates.install(isActive:{pc.active},prepare:{pc.preparingInstall=true;pc.stop()},
+                                        finish:{pc.preparingInstall=false})
+                    }.disabled(pc.selecting || pc.checking)
                 }else if updates.item != nil {
                     Button("下载并校验"){updates.download()}
                 }else{
@@ -303,12 +425,92 @@ struct ControlPanel:View {
     }
 }
 
-final class AppDelegate:NSObject,NSApplicationDelegate {
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{true}
+private struct WindowTracker:NSViewRepresentable {
+    let pc:Computer
+    final class Probe:NSView {
+        weak var owner:Computer?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window=window {owner?.mainWindow=window}
+        }
+    }
+    func makeNSView(context:Context)->Probe {let view=Probe();view.owner=pc;return view}
+    func updateNSView(_ view:Probe,context:Context){if let window=view.window{pc.mainWindow=window}}
 }
+
+@MainActor final class AppDelegate:NSObject,NSApplicationDelegate {
+    let pc=Computer()
+    let updates=Updates()
+    private var periodic:Task<Void,Never>?
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        NotificationCenter.default.addObserver(self,selector:#selector(closing(_:)),name:NSWindow.willCloseNotification,object:nil)
+        pc.restoreChoices()
+        if UserDefaults.standard.bool(forKey:"autoCheck"){updates.check(automatic:true)}
+        periodic=Task { [weak self] in
+            while !Task.isCancelled {
+                do {try await Task.sleep(nanoseconds:86_400_000_000_000)} catch {return}
+                guard let self=self else{return}
+                if UserDefaults.standard.bool(forKey:"autoCheck"){self.updates.check(automatic:true)}
+            }
+        }
+    }
+    @objc func closing(_ event:Notification){
+        guard let window=event.object as? NSWindow,window === pc.mainWindow else{return}
+        pc.closed()
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
+    func applicationWillTerminate(_ notification:Notification){
+        periodic?.cancel();pc.stop()
+    }
+}
+
+private struct MenuControls:View {
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject var pc:Computer
+    @ObservedObject var updates:Updates
+    func show(_ page:Int){
+        pc.screen=page
+        openWindow(id:"main")
+        NSApp.activate(ignoringOtherApps:true)
+        pc.mainWindow?.makeKeyAndOrderFront(nil)
+    }
+    var body:some View {
+        Text("晴山文件连接 · "+pc.phase)
+        if pc.active {
+            Text("已选 \(pc.roots.count) 个位置 · "+(pc.write && !pc.backup ? "含读写授权" : "只读"))
+            Button(pc.checking ? "停止自检":"停止共享"){pc.stop()}.disabled(pc.phase=="正在停止")
+        }
+        Divider()
+        Button("打开主窗口"){show(0)}
+        Button("启动与连接…"){show(2)}
+        Button(updates.file != nil ? "新版已就绪…" : updates.item != nil ? "发现新版…" : "软件更新…"){show(1)}
+        Divider()
+        Button(pc.active ? "停止并退出晴山文件连接" : "退出晴山文件连接"){NSApp.terminate(nil)}
+    }
+}
+
+private struct MenuIcon:View {
+    @ObservedObject var pc:Computer
+    @ObservedObject var updates:Updates
+    var body:some View {
+        let icon = pc.phase=="正在重连" ? "arrow.triangle.2.circlepath" :
+            pc.active ? "mountain.2.fill" : updates.item != nil ? "arrow.down.circle" : "mountain.2"
+        Image(systemName:icon).accessibilityLabel("晴山文件连接 · "+pc.phase)
+    }
+}
+
+#if !QS_WINDOW_TEST
 @main struct Qingshan:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body:some Scene {
-        Window("晴山文件连接",id:"main"){ControlPanel()}.windowResizability(.contentSize)
+        Window("晴山文件连接",id:"main"){
+            ControlPanel(pc:delegate.pc,updates:delegate.updates)
+        }.windowResizability(.contentSize)
+        MenuBarExtra {
+            MenuControls(pc:delegate.pc,updates:delegate.updates)
+        } label: {
+            MenuIcon(pc:delegate.pc,updates:delegate.updates)
+        }
     }
 }
+#endif

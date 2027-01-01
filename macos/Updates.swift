@@ -72,7 +72,7 @@ final class FeedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
 }
 
 enum Feed {
-    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.4.1"
+    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.0"
     static func fetch(_ url:URL,asset:Bool) async throws -> URL {
         let settings=URLSessionConfiguration.ephemeral
         settings.httpCookieStorage=nil
@@ -114,39 +114,68 @@ enum Feed {
     @Published var item: ReleaseInfo?
     @Published var file: URL?
     @Published var busy=false
-    func check() {
-        guard !busy else{return}
-        busy=true;message="正在检查更新…"
+    static func shouldDownload(_ defaults:UserDefaults = .standard)->Bool {
+        defaults.bool(forKey:"autoCheck") && defaults.bool(forKey:"autoDownload")
+    }
+    func check(automatic:Bool=false) {
+        guard !busy,(!automatic || UserDefaults.standard.bool(forKey:"autoCheck")) else{return}
+        busy=true;message="正在检查正式版…"
         Task {
             defer {busy=false}
             do {
                 let info=try await Feed.latest()
-                if try info.newer(than:Feed.current) {
-                    item=info;message="发现 \(info.version) 正式版 · "+ByteCountFormatter.string(fromByteCount:Int64(info.size),countStyle:.file)
-                } else {item=nil;message="当前版本已是最新。"}
-            } catch {message=(error as? UpgradeError)?.errorDescription ?? "检查失败，请稍后重试。"}
+                guard try info.newer(than:Feed.current) else {
+                    item=nil;file=nil;message="当前版本已是最新。";return
+                }
+                if let url=file,(try? info.verify(url,current:Feed.current)) != nil {
+                    item=info;message="版本 \(info.version) 已校验，等待你确认安装。";return
+                }
+                file=nil;item=info
+                message="发现 \(info.version) 正式版 · "+ByteCountFormatter.string(fromByteCount:Int64(info.size),countStyle:.file)
+                if Self.shouldDownload(){await retrieve(info)}
+            } catch {
+                message=(error as? UpgradeError)?.errorDescription ?? "检查失败，请稍后重试。"
+            }
         }
+    }
+    private func retrieve(_ release:ReleaseInfo) async {
+        message="正在下载并核对 SHA-256…"
+        do {
+            file=try await Feed.download(release)
+            message="版本 \(release.version) 下载并校验完成，可在方便时安装。"
+        } catch {message=(error as? UpgradeError)?.errorDescription ?? "下载失败，当前安装未改变。"}
     }
     func download() {
-        guard !busy, let release=item else{return}
-        busy=true;message="正在下载并核对 SHA-256…"
-        Task {
-            defer {busy=false}
-            do {file=try await Feed.download(release); message="校验通过。请先停止共享，再启动安装。"}
-            catch {message=(error as? UpgradeError)?.errorDescription ?? "下载失败，当前安装未改变。"}
-        }
+        guard !busy,file==nil,let release=item else{return}
+        busy=true
+        Task {defer {busy=false};await retrieve(release)}
     }
-    func install(stopped:Bool) {
-        guard stopped,let file=file,let release=item,!busy else{return}
+    func install(isActive:@escaping ()->Bool,prepare:@escaping ()->Void,finish:@escaping ()->Void) {
+        guard let url=file,let release=item,!busy else{return}
+        do {try release.verify(url,current:Feed.current)}
+        catch {self.file=nil;message="安装包已变化，请重新下载。";return}
         let box=NSAlert()
-        box.messageText="退出晴山文件连接，安装 \(release.version)？"
-        box.informativeText="将打开 macOS 安装器。本版未经过 Apple 公证，请核对系统提示。"
-        box.addButton(withTitle:"取消");box.addButton(withTitle:"打开安装器")
-        guard box.runModal() == .alertSecondButtonReturn else{return}
-        do{
-            try release.verify(file,current:Feed.current)
-            guard NSWorkspace.shared.open(file) else{throw UpgradeError.offline}
+        box.messageText="安装晴山文件连接 \(release.version)？"
+        box.informativeText=(isActive() ? "将先停止当前共享，未完成的传输会中断。":"") +
+            "将退出应用并打开 macOS 安装器。本版未经过 Apple 公证，请核对系统提示。"
+        box.addButton(withTitle:"取消");box.addButton(withTitle:isActive() ? "停止共享并安装" : "退出并安装")
+        busy=true
+        guard box.runModal() == .alertSecondButtonReturn else{busy=false;return}
+        prepare()
+        message="正在等待共享结束…"
+        Task {
+            defer {busy=false;finish()}
+            for _ in 0..<150 {
+                if !isActive(){break}
+                try? await Task.sleep(nanoseconds:100_000_000)
+            }
+            guard !isActive() else {message="共享尚未停止，未启动安装。请稍后再试。";return}
+            do {try release.verify(url,current:Feed.current)}
+            catch {message="安装包已变化，请重新下载。";self.file=nil;return}
+            guard NSWorkspace.shared.open(url) else {
+                message="macOS 未打开安装器。可在访达中查看已校验的安装包。";return
+            }
             NSApp.terminate(nil)
-        }catch{message="安装器未启动，请重新检查。";self.file=nil}
+        }
     }
 }

@@ -1,4 +1,4 @@
-"""Produces a local preview on an explicit button press. No network client, no data reads."""
+"""Preview explicit selections or recheck previously opted-in locations. No file contents."""
 import importlib.util
 import json
 import os
@@ -133,8 +133,12 @@ def plan(settings, home, extra, inspect=metadata):
                 not reader.allowed_location(path,writable=True,volume=isvol))
         row=dict(path=path,dev=key[0],ino=key[1],kind=kind,locked=locked,volume=isvol,
                  writable=(not locked and (full or bool(known and previous.get("writable") is True))))
-        if isvol and isinstance(volume.get("uuid"),str) and 0<len(volume["uuid"])<128:
-            row["diskUUID"]=volume["uuid"]
+        mount=volume
+        if not isvol and path.startswith("/Volumes/"):
+            base="/".join(path.split("/")[:3])
+            mount=next((v for v in settings["mounts"] if v.get("path")==base),None)
+        if mount and isinstance(mount.get("uuid"),str) and 0<len(mount["uuid"])<128:
+            row["diskUUID"]=mount["uuid"]
         if known and reader.safe(previous.get("name")): row["name"]=previous["name"]
         if isvol: volumes[path]=row
         candidates.append(row)
@@ -210,6 +214,33 @@ def plan(settings, home, extra, inspect=metadata):
         used.add(reader.normalized(name))
     return dict(roots=result,skipped=skipped,merged=merged)
 
+def restore(settings, inspect=metadata):
+    # Saved choices are a preview, never a lease. Do not enumerate new locations.
+    prior=settings.get("restore")
+    message="上次的位置或权限已变化，请重新选择。未启动共享。"
+    if not isinstance(prior,list) or not 0<len(prior)<=ROOT_LIMIT:
+        raise SelectionError(message)
+    by_path={}
+    for item in prior:
+        if (not isinstance(item,dict) or not reader.safe(item.get("name")) or
+            not isinstance(item.get("path"),str) or item["path"] in by_path or
+            type(item.get("dev")) is not int or type(item.get("ino")) is not int or
+            type(item.get("locked")) is not bool or type(item.get("volume")) is not bool):
+            raise SelectionError(message)
+        by_path[item["path"]]=item
+    result=plan(dict(mounts=settings.get("mounts"),manual=list(by_path),full=False),"",[],inspect)
+    if result["skipped"] or len(result["roots"])!=len(prior):
+        raise SelectionError(message)
+    for row in result["roots"]:
+        old=by_path[row["path"]]
+        if (any(row.get(k)!=old.get(k) for k in ("dev","ino","volume","locked","diskUUID")) or
+            (row["path"].startswith("/Volumes/") and not row.get("diskUUID"))):
+            raise SelectionError(message)
+        row["name"]=old["name"]
+    if len({reader.normalized(r["name"]) for r in result["roots"]})!=len(prior):
+        raise SelectionError(message)
+    return result
+
 def main():
     if sys.platform!="darwin" or os.geteuid()==0 or not sys.flags.isolated:
         return 2
@@ -217,7 +248,10 @@ def main():
         data=sys.stdin.buffer.read(BOUND+1)
         if not data or len(data)>BOUND: raise SelectionError("授权列表过长，未改动现有设置。")
         config=json.loads(data.decode("utf-8"))
-        value=plan(config,str(Path.home()),top_directories())
+        if "restore" in config:
+            value=restore(config)
+        else:
+            value=plan(config,str(Path.home()),[] if "manual" in config else top_directories())
     except SelectionError as err:
         value={"error":str(err)}
     except Exception:
