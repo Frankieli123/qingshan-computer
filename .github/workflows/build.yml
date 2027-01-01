@@ -63,27 +63,90 @@ jobs:
           path: windows/dist/*-Setup.exe
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.repository == 'Frankieli123/qingshan-computer' &&
+       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+       github.event.head_commit.message == 'Release v4.5.2')
     needs: [mac, pc]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release
           merge-multiple: true
-      - name: Prepare draft for owner
+      - name: Verify assets and prepare release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
           cd release
+          publish_patch=false
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            TAG=v4.5.2
+            publish_patch=true
+          fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mac="Qingshan-Mac-${TAG#v}.pkg"
           pc="Qingshan-Windows-${TAG#v}-Setup.exe"
           test -f "$mac" && test -f "$pc"
           sha256sum "$mac" "$pc" > SHA256SUMS.txt
-          gh release create "$TAG" -R "$REPO" --verify-tag --draft --generate-notes "$mac" "$pc" SHA256SUMS.txt
+          if [[ "$publish_patch" == true ]]; then
+            cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Mac 完全读写支持直接编辑浏览器扩展清单和源码。
+
+          - 更新并重新连接后，已授权可写目录可直接新建和修改 manifest.json、service-worker.js、config.js、TypeScript、HTML、CSS 等文件。沿用现有完全读写开关，无需再选开发目录。
+          - 选择整个 Mac 时，该权限覆盖全部已授权可写位置。重新加载扩展后代码改动可能生效。覆盖保留恢复副本。只读、系统目录、凭据和启动项保护保持不变。
+          - 扩展项目可按清单检查常用入口与资源并打包，无需 index.html。首次加载和浏览器权限仍由本人确认。
+          - Windows 仅同步版本号。安装包未使用发布者证书签名，Mac 未经 Apple 公证。请保留系统安全检查。
+          NOTES
+            gh release create "$TAG" -R "$REPO" --target "$GITHUB_SHA" --title "晴山文件连接 $TAG" \
+              --notes-file "$RUNNER_TEMP/notes.md" --draft "$mac" "$pc" SHA256SUMS.txt
+          else
+            gh release create "$TAG" -R "$REPO" --verify-tag --draft --generate-notes "$mac" "$pc" SHA256SUMS.txt
+          fi
+          rid=$(gh release view "$TAG" -R "$REPO" --json databaseId -q '.databaseId')
+          gh api "repos/$REPO/releases/$rid" > "$RUNNER_TEMP/metadata.json"
+          for asset in "$mac" "$pc" SHA256SUMS.txt; do
+            digest=$(sha256sum "$asset" | cut -d' ' -f1)
+            size=$(stat -c %s "$asset")
+            jq -e --arg n "$asset" --arg sha "sha256:$digest" --argjson size "$size" \
+              '.draft == true and ([.assets[] | select(.name==$n and .state=="uploaded" and .digest==$sha and .size==$size)] | length == 1)' \
+              "$RUNNER_TEMP/metadata.json"
+          done
+          if [[ "$publish_patch" == true ]]; then
+            gh release edit "$TAG" -R "$REPO" --draft=false --latest
+            gh api "repos/$REPO/releases/latest" > "$RUNNER_TEMP/live.json"
+            jq -e --arg tag "$TAG" '.tag_name==$tag and .draft==false and .prerelease==false' "$RUNNER_TEMP/live.json"
+            jq -c '{tag_name, draft, prerelease, published_at, assets: [.assets[] | {name,size,digest,state,browser_download_url}]}' "$RUNNER_TEMP/live.json"
+            mkdir check
+            gh release download "$TAG" -R "$REPO" --dir check
+            (cd check && sha256sum --check ../SHA256SUMS.txt)
+            cat SHA256SUMS.txt
+            EXPECTED_TAG="$TAG" python3 ../tools/sync_release.py
+          fi
+
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    needs: release
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify published Mac update through URLSession
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library macos/Updates.swift tests/VerifyPublished.swift -o "$RUNNER_TEMP/public-check"
+          for delay in 0 10 20 40 55; do
+            sleep "$delay"
+            if "$RUNNER_TEMP/public-check" 4.5.2; then exit 0; fi
+          done
+          exit 1
