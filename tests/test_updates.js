@@ -1,6 +1,9 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const page=fs.readFileSync(__dirname+'/../docs/index.html','utf8');
+assert.match(page,/<title>晴山文件连接 · 更新中心<\/title>/);
+assert.match(page,/<\/svg>晴山文件连接<\/a>/);
 const nodes={};
 function element(name) {
   return nodes[name]??={querySelector:k=>element(name+k),addEventListener(){}};

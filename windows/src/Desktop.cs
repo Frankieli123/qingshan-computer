@@ -16,8 +16,8 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyDescription("晴山文件连接 for Windows")]
 [assembly:AssemblyCompany("晴山")]
 [assembly:AssemblyProduct("晴山文件连接")]
-[assembly:AssemblyVersion("4.4.0.0")]
-[assembly:AssemblyFileVersion("4.4.0.0")]
+[assembly:AssemblyVersion("4.4.1.0")]
+[assembly:AssemblyFileVersion("4.4.1.0")]
 namespace Qingshan {
 internal static class Program {
     [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
@@ -156,11 +156,11 @@ internal sealed class Dashboard:Surface {
             }
         }finally{showingUpdates=false;}
     }
-    internal Dashboard():base("晴山文件连接 4.4.0  ·  Windows",W,638){
+    internal Dashboard():base("晴山文件连接 4.4.1  ·  Windows",W,638){
         var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("Mark.png");
         if(image!=null)Put(new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},26,20,48,48);
         L("晴山文件连接",88,13,320,34,15,true);
-        L("WINDOWS    /    4.4.0",90,45,302,21,8.5f,true,sub);
+        L("WINDOWS    /    4.4.1",90,45,302,21,8.5f,true,sub);
         updateButton=B("软件更新",382,25,128,32,Updates,Color.White,teal);
         state=L("未连接",522,25,155,32,10,true,teal);state.TextAlign=ContentAlignment.MiddleCenter;state.BackColor=soft;
         Line(85,W);

@@ -129,7 +129,7 @@ internal sealed class UpdateCenter:Surface {
     bool busy;
     internal static string Preference {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingshanUpdates","check-on-start");}}
     internal static bool Automatic {get{return File.Exists(Preference);}}
-    internal UpdateCenter(Func<bool> ready,Release available):base("晴山 · 软件更新",550,352){
+    internal UpdateCenter(Func<bool> ready,Release available):base("晴山文件连接 · 软件更新",550,352){
         this.ready=ready;release=available;
         L("软件更新",26,20,290,34,17,true);
         L("Windows    /    "+Protocol.Version,315,24,208,28,10,true,teal).TextAlign=ContentAlignment.MiddleRight;
@@ -176,7 +176,7 @@ internal sealed class UpdateCenter:Surface {
                 action.Text="退出并安装";return;
             }
             if(!ready()){detail.Text="请先关闭此页，停止共享和自检后再打开更新页。";return;}
-            if(MessageBox.Show(this,"将退出晴山并启动 "+release.Version+" 安装向导。此版本没有发布者签名。是否继续？","安装更新",
+            if(MessageBox.Show(this,"将退出晴山文件连接并启动 "+release.Version+" 安装向导。此版本没有发布者签名。是否继续？","安装更新",
                 MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             using(var source=new FileStream(package,FileMode.Open,FileAccess.Read,FileShare.Read)){
                 release.Verify(source);

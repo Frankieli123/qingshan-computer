@@ -214,7 +214,7 @@ struct ControlPanel:View {
         VStack(alignment:.leading,spacing:16){
             HStack(spacing:12){
                 Image(systemName:"mountain.2.fill").font(.system(size:28,weight:.medium)).foregroundColor(tint)
-                VStack(alignment:.leading){Text("晴山电脑助手").font(.title2.bold());Text("macOS   /   "+Feed.current).font(.caption).foregroundStyle(.secondary)}
+                VStack(alignment:.leading){Text("晴山文件连接").font(.title2.bold());Text("macOS   /   "+Feed.current).font(.caption).foregroundStyle(.secondary)}
                 Spacer()
                 Text(pc.phase).foregroundColor(tint).font(.headline)
             }
@@ -284,7 +284,7 @@ struct ControlPanel:View {
             Text("软件更新").font(.title.bold())
             Text(updates.message).textSelection(.enabled)
             if updates.busy {ProgressView().progressViewStyle(.linear)}
-            Toggle("每次打开晴山时自动检查正式版",isOn:$auto)
+            Toggle("每次打开晴山文件连接时自动检查正式版",isOn:$auto)
             Text("下载后校验文件大小和 SHA-256。安装需停止共享并由你在本机确认。").font(.callout).foregroundStyle(.secondary)
             Spacer()
             HStack{
@@ -309,6 +309,6 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
 @main struct Qingshan:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body:some Scene {
-        Window("晴山电脑助手",id:"main"){ControlPanel()}.windowResizability(.contentSize)
+        Window("晴山文件连接",id:"main"){ControlPanel()}.windowResizability(.contentSize)
     }
 }

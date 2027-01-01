@@ -72,7 +72,7 @@ final class FeedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
 }
 
 enum Feed {
-    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.4.0"
+    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.4.1"
     static func fetch(_ url:URL,asset:Bool) async throws -> URL {
         let settings=URLSessionConfiguration.ephemeral
         settings.httpCookieStorage=nil
@@ -139,7 +139,7 @@ enum Feed {
     func install(stopped:Bool) {
         guard stopped,let file=file,let release=item,!busy else{return}
         let box=NSAlert()
-        box.messageText="退出晴山，安装 \(release.version)？"
+        box.messageText="退出晴山文件连接，安装 \(release.version)？"
         box.informativeText="将打开 macOS 安装器。本版未经过 Apple 公证，请核对系统提示。"
         box.addButton(withTitle:"取消");box.addButton(withTitle:"打开安装器")
         guard box.runModal() == .alertSecondButtonReturn else{return}

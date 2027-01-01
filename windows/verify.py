@@ -2,7 +2,7 @@
 import hashlib,subprocess,struct,tempfile,zipfile
 from pathlib import Path
 root=Path(__file__).resolve().parent
-setup=root/'dist'/'Qingshan-Windows-4.4.0-Setup.exe'
+setup=root/'dist'/'Qingshan-Windows-4.4.1-Setup.exe'
 def check_machine(f,expected):
     a=f.read_bytes()
     assert a[:2]==b'MZ'
@@ -23,9 +23,9 @@ with tempfile.TemporaryDirectory() as work:
     assert not any(x.name in ('Test.exe','tunnel.dat','Lib.dll') or x.suffix=='.cs' for x in directory.rglob('*'))
     print("PASS extracted installer byte-for-byte payload and architecture verification")
     print("Setup",setup.stat().st_size,hashlib.sha256(setup.read_bytes()).hexdigest())
-src=root/'dist'/'Qingshan-Windows-4.4.0-Source.zip'
+src=root/'dist'/'Qingshan-Windows-4.4.1-Source.zip'
 with zipfile.ZipFile(src,'w',zipfile.ZIP_DEFLATED) as z:
     for p in sorted(root.glob('src/*.cs'))+sorted(root.glob('test/*.cs'))+[root/x for x in ('README.md','Guide.txt','Mark.png','build.sh','installer.nsi','payload.py','verify.py')]:
-        z.write(p,'Qingshan-Windows-4.4.0/'+str(p.relative_to(root)))
+        z.write(p,'Qingshan-Windows-4.4.1/'+str(p.relative_to(root)))
 with zipfile.ZipFile(src) as z:assert z.testzip() is None
 print('PASS service, GUI, setup source and tests',src.stat().st_size)

@@ -1,4 +1,4 @@
-# 晴山电脑助手 · Qingshan Computer
+# 晴山文件连接
 
 通过 OpenAI 官方隧道，让已授权的 MCP 客户端在你选定的范围内访问 Mac 或 Windows。连接和确认均在本机进行。默认只读，停止共享或退出程序会撤销本次会话。
 
@@ -11,7 +11,7 @@
 | macOS 13 及以上 | 使用 Mac 的 .pkg 安装，在访达按 ⌘ ⇧ G 前往 ~/Applications/ | Apple 芯片或 Intel，Python 3.9+，已安装官方 tunnel-client |
 | Windows 10 / 11 | 使用 Windows 的 Setup.exe，打开开始菜单中的「晴山文件连接」 | x64 或 ARM64，.NET Framework 4.7.2+，包内含官方隧道运行时 |
 
-1. 先退出旧版。Mac 沿用旧版升级路径，磁盘上的应用名仍为「晴山文件连接 3.1.app」。4.4.0 首次使用需要在本机配置自己的隧道编号和受限运行密钥，Mac 和 Windows 使用不同隧道。[官方隧道说明](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+1. 先停止共享并退出旧版。Mac 从 4.4.1 起安装为 `~/Applications/晴山文件连接.app`。若该位置只有旧版「晴山文件连接 3.1」，可先在访达把它改名为「晴山文件连接」，再运行安装器覆盖升级。若两个都在，请打开不带版本号的新版。首次使用通用版需要在本机配置自己的隧道编号和受限运行密钥，Mac 和 Windows 使用不同隧道。[官方隧道说明](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 2. 先选一个测试文件夹，保留只读，执行本机自检。确认隧道只授权给可信工作区，再选择「连接 OpenAI」。保持窗口开启即可。
 3. 在对应的 MCP 客户端刷新工具，使用 device_context 核对接入的设备、授权位置、版本和当前允许的操作。
 4. Mac 的辅助功能和屏幕录制权限仅用于相应的窗口操作。备用服务只在 Mac 主动选用时连接，须自行部署兼容的只读网关。仓库没有默认服务器和个人连接参数。

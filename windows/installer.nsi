@@ -1,4 +1,4 @@
-﻿; 晴山文件连接 Windows 4.4.0 • Unicode NSIS 3.10+
+﻿; 晴山文件连接 Windows 4.4.1 • Unicode NSIS 3.10+
 Unicode true
 RequestExecutionLevel user
 ManifestSupportedOS all
@@ -12,16 +12,16 @@ SetCompressorDictSize 8
 !include "x64.nsh"
 
 !define APP "晴山文件连接"
-!define VERSION "4.4.0"
+!define VERSION "4.4.1"
 !define ROOT "$LOCALAPPDATA\Programs\QingshanWindows"
 !define RECORD "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingshanWindows"
 Name "${APP} ${VERSION}"
-BrandingText "晴山   ·   Windows   4.4.0"
-OutFile "dist\Qingshan-Windows-4.4.0-Setup.exe"
+BrandingText "${APP}   ·   Windows   ${VERSION}"
+OutFile "dist\Qingshan-Windows-4.4.1-Setup.exe"
 InstallDir "${ROOT}"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-VIProductVersion "4.4.0.0"
+VIProductVersion "4.4.1.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP} 安装程序"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
@@ -34,8 +34,8 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "晴山"
 !define MUI_WELCOMEPAGE_TEXT "仅为当前用户安装。桌面和开始菜单会添加快捷方式。$\r$\n$\r$\n内含 OpenAI 官方隧道客户端，支持 x64 和 ARM64。安装期间不会连接隧道或共享文件。$\r$\n$\r$\n运行环境为 .NET Framework 4.7.2 或更高版本。请先退出旧版晴山。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "晴山已安装"
-!define MUI_FINISHPAGE_TEXT "打开晴山，选择要共享的位置，完成本机自检后再连接。$\r$\n$\r$\n安装目录内有使用说明 Guide.txt。"
+!define MUI_FINISHPAGE_TITLE "晴山文件连接已安装"
+!define MUI_FINISHPAGE_TEXT "打开晴山文件连接，选择要共享的位置，完成本机自检后再连接。$\r$\n$\r$\n安装目录内有使用说明 Guide.txt。"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION Launch
 !define MUI_FINISHPAGE_RUN_TEXT "立即打开晴山文件连接"
@@ -138,7 +138,7 @@ FunctionEnd
   File "build\runtime\${ARCH}\third-party.txt"
 !macroend
 
-Section "安装晴山"
+Section "安装${APP}"
   SetOverwrite on
   AllowSkipFiles off
   !insertmacro InstallArch amd64

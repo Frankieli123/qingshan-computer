@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "$(uname -s)" = Darwin
-version=4.4.0
-name="晴山文件连接 3.1.app"
+version=4.4.1
+name="晴山文件连接.app"
 target="dist/Qingshan-Mac-$version.pkg"
 mkdir -p dist
 work=$(mktemp -d)
@@ -26,6 +26,9 @@ done
 iconutil -c icns "$work/AppIcon.iconset" -o "$app/Resources/AppIcon.icns"
 cp Info.plist "$app/"
 plutil -lint "$app/Info.plist"
+for key in CFBundleName CFBundleDisplayName; do
+  test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist")" = "${name%.app}"
+done
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "$version"
 codesign -s - --force --timestamp=none "$work/root/Applications/$name"
 codesign --verify --strict --verbose=2 "$work/root/Applications/$name"

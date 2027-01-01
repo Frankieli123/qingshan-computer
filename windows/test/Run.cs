@@ -29,7 +29,7 @@ internal static class Suite {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             using(var app=new Dashboard()){
                 app.Show();Application.DoEvents();
-                Assert(app.Text.Contains("4.4.0"),"version");
+                Assert(app.Text.StartsWith("晴山文件连接 4.4.1"),"name and version");
                 app.UpdateTransfer(Json.Obj("job_id",new string('3',32),"pause_requested",true,"total_bytes",10485760,"total_files",4,"processed_files",2,"percent",53,"phase","verifying"));
                 Assert(app.Controls.OfType<ProgressBar>().Single().Visible&&app.Controls.OfType<ProgressBar>().Single().Value==53,"live progress");
                 Assert(app.Controls.OfType<Button>().Count(b=>b.Visible&&(b.Text=="继续"||b.Text=="取消复制"))==2,"progress actions");

@@ -47,7 +47,11 @@ jobs:
           path: windows/dist/*-Setup.exe
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.repository == 'Frankieli123/qingshan-computer' &&
+       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+       github.event.head_commit.message == 'Release v4.4.1')
     needs: [mac, pc]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -58,16 +62,53 @@ jobs:
         with:
           path: release
           merge-multiple: true
-      - name: Prepare draft for owner
+      - name: Verify assets and prepare release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
           cd release
+          publish_patch=false
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            TAG=v4.4.1
+            publish_patch=true
+          fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mac="Qingshan-Mac-${TAG#v}.pkg"
           pc="Qingshan-Windows-${TAG#v}-Setup.exe"
           test -f "$mac" && test -f "$pc"
           sha256sum "$mac" "$pc" > SHA256SUMS.txt
-          gh release create "$TAG" -R "$REPO" --verify-tag --draft --generate-notes "$mac" "$pc" SHA256SUMS.txt
+          if [[ "$publish_patch" == true ]]; then
+            cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          应用名称统一为「晴山文件连接」。更新了 Mac 安装器、应用名称、窗口、授权提示、Windows 更新窗口和更新中心。连接方式和权限范围保持不变。
+
+          - 已装 4.4.0 可在「软件更新」检查新版，下载并校验后停止共享，再选择「退出并安装」。
+          - Mac 的应用改为 ~/Applications/晴山文件连接.app。若仅有「晴山文件连接 3.1」，可先退出并在访达中改名为「晴山文件连接」再安装，以免出现两个图标。若两个都在，请打开不带版本号的新版。
+          - Windows 继续使用原来的开始菜单和桌面快捷方式。安装包不包含个人配置、隧道编号或密钥。
+          - 安装器未使用发布者证书签名，Mac 版未经 Apple 公证。保留系统安全检查，可核对附件 SHA256SUMS.txt。
+          NOTES
+            gh release create "$TAG" -R "$REPO" --target "$GITHUB_SHA" --title "晴山文件连接 $TAG" \
+              --notes-file "$RUNNER_TEMP/notes.md" --draft "$mac" "$pc" SHA256SUMS.txt
+          else
+            gh release create "$TAG" -R "$REPO" --verify-tag --draft --generate-notes "$mac" "$pc" SHA256SUMS.txt
+          fi
+          rid=$(gh release view "$TAG" -R "$REPO" --json databaseId -q '.databaseId')
+          gh api "repos/$REPO/releases/$rid" > "$RUNNER_TEMP/metadata.json"
+          for asset in "$mac" "$pc" SHA256SUMS.txt; do
+            digest=$(sha256sum "$asset" | cut -d' ' -f1)
+            size=$(stat -c %s "$asset")
+            jq -e --arg n "$asset" --arg sha "sha256:$digest" --argjson size "$size" \
+              '.draft == true and ([.assets[] | select(.name==$n and .state=="uploaded" and .digest==$sha and .size==$size)] | length == 1)' \
+              "$RUNNER_TEMP/metadata.json"
+          done
+          if [[ "$publish_patch" == true ]]; then
+            gh release edit "$TAG" -R "$REPO" --draft=false --latest
+            gh api "repos/$REPO/releases/latest" > "$RUNNER_TEMP/live.json"
+            jq -e --arg tag "$TAG" '.tag_name==$tag and .draft==false and .prerelease==false' "$RUNNER_TEMP/live.json"
+            jq -c '{tag_name, draft, prerelease, published_at, assets: [.assets[] | {name,size,digest,state,browser_download_url}]}' "$RUNNER_TEMP/live.json"
+            mkdir check
+            gh release download "$TAG" -R "$REPO" --dir check
+            (cd check && sha256sum --check ../SHA256SUMS.txt)
+            cat SHA256SUMS.txt
+          fi

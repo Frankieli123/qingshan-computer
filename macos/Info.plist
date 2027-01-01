@@ -5,10 +5,10 @@
 <key>CFBundleIdentifier</key><string>cc.slee.qingshan.mac310</string>
 <key>CFBundleExecutable</key><string>Qingshan</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleName</key><string>晴山电脑助手</string>
-<key>CFBundleDisplayName</key><string>晴山电脑助手</string>
-<key>CFBundleShortVersionString</key><string>4.4.0</string>
-<key>CFBundleVersion</key><string>440</string>
+<key>CFBundleName</key><string>晴山文件连接</string>
+<key>CFBundleDisplayName</key><string>晴山文件连接</string>
+<key>CFBundleShortVersionString</key><string>4.4.1</string>
+<key>CFBundleVersion</key><string>441</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSFileQuarantineEnabled</key><true/>
 <key>NSHighResolutionCapable</key><true/>
