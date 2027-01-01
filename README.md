@@ -2,7 +2,7 @@
 
 通过 OpenAI 官方隧道，让已授权的 MCP 客户端在你选定的范围内访问 Mac 或 Windows。连接和确认均在本机进行。默认只读，停止共享或退出程序会撤销本次会话。
 
-**[查看正式版和安装包](https://github.com/Frankieli123/qingshan-computer/releases/latest)** · [更新中心源码](docs) · [自动构建记录](https://github.com/Frankieli123/qingshan-computer/actions)
+**[查看正式版和安装包](https://github.com/Frankieli123/qingshan-computer/releases/latest)** · [更新中心](https://frankieli123.github.io/qingshan-computer/) · [自动构建记录](https://github.com/Frankieli123/qingshan-computer/actions)
 
 ## 第一次使用
 
