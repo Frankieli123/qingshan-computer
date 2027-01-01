@@ -38,6 +38,19 @@ internal static class DashboardTests {
             button("晴山管理中心").PerformClick();Application.DoEvents();
             Check(!app.Controls.OfType<TextBox>().Any(c=>c.Visible),"center hides direct fields again");
             Check(app.Controls.OfType<RadioButton>().Single(c=>c.Text=="只读").Checked,"read only");
+            var field=typeof(Dashboard).GetField("paths",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            var sample=(Dictionary<string,string>)field.GetValue(app);
+            sample.Add("位置1",@"D:\项目\示例文档");
+            sample.Add("位置2",@"D:\项目\产品图片");
+            typeof(Dashboard).GetMethod("Display",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(app,null);
+            var list=app.Controls.OfType<ListBox>().Single();
+            list.SelectedIndex=0;
+            button("移除选中").PerformClick();Application.DoEvents();
+            Check(sample.Count==1&&sample.ContainsKey("位置2"),"remove only selected");
+            app.Controls.OfType<RadioButton>().Single(b=>b.Text=="完全读写").PerformClick();
+            Snapshot(app,"selected");
+            button("清空列表").PerformClick();Application.DoEvents();
+            Check(sample.Count==0&&!list.Visible,"empty location list");
             using(var review=new CenterDialog(new Dictionary<string,string>{{"位置1",@"D:\项目\示例文档"}},false,true,false)){
                 review.Show(app);Application.DoEvents();Snapshot(review,"binding");
                 Check(review.Controls.OfType<TextBox>().Any(c=>c.UseSystemPasswordChar&&c.MaxLength==24),"code masked");

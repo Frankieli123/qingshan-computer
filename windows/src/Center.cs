@@ -58,9 +58,9 @@ internal sealed class CenterDialog:Surface {
         DoubleBuffered=true;StartPosition=FormStartPosition.CenterParent;
         hasRoots=roots.Count!=0;
         var title=L("连接管理中心",24,15,219,40,16,true,Color.White);
-        title.BackColor=Pine.Ink;
+        title.BackColor=Color.Transparent;
         var tag=L("WINDOWS   /   设备绑定",26,55,195,24,9,false,Pine.Pale);
-        tag.BackColor=Pine.Ink;
+        tag.BackColor=Color.Transparent;
         L("管理地址",25,114,110,30,10,true);
         address=Put(new TextBox{AccessibleName="管理中心 HTTPS 地址",MaxLength=512,BorderStyle=BorderStyle.FixedSingle},146,116,458,30);
         L("一次性绑定码",25,157,118,30,10,true);

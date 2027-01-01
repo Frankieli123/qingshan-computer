@@ -236,7 +236,7 @@ internal sealed partial class Dashboard:Surface {
         modeHint.Text=center?"通过已部署的晴山管理节点共享":"用此电脑专属的 OpenAI 隧道连接";
         RefreshBinding();
         if(!center)primary.Text="连接 OpenAI";
-        if(change!=0){latest.Text="关闭客户端即停止共享。";description.Text=paths.Count==0?"先添加一个共享文件夹。":"请核对已选位置和访问权限。";}
+        if(change!=0){latest.Text="本机自检可离线完成，不会连接服务器。";description.Text=paths.Count==0?"先添加一个共享文件夹。":"请核对已选位置和访问权限。";}
         Invalidate();
     }
     void RefreshBinding(){
@@ -253,7 +253,7 @@ internal sealed partial class Dashboard:Surface {
         OpenCenter();RefreshBinding();
     }
     RadioButton AccessChoice(string label,int x,int width){
-        var option=Put(new RadioButton{Text=label,AccessibleName=label,Appearance=Appearance.Button,
+        var option=Put(new AccessOption{Text=label,AccessibleName=label,Appearance=Appearance.Button,
             TextAlign=ContentAlignment.MiddleCenter,FlatStyle=FlatStyle.Flat,UseVisualStyleBackColor=false,
             Cursor=Cursors.Hand,BackColor=soft,ForeColor=dark,Font=new Font(Font.FontFamily,10,FontStyle.Bold)},x,220,width,36);
         option.FlatAppearance.BorderSize=0;
@@ -276,8 +276,8 @@ internal sealed partial class Dashboard:Surface {
         if(image!=null)Put(new PictureBox{BackColor=Pine.Ink,SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},25,22,52,52);
         var title=L("晴山文件连接",91,14,201,42,17,true,Color.White);title.BackColor=Pine.Ink;
         var version=L("WINDOWS    /    4.5.4    ·    预览版",93,54,219,23,8.7f,false,Color.FromArgb(186,219,203));version.BackColor=Pine.Ink;
-        state=L("未连接",309,33,160,32,10,true,Color.FromArgb(204,239,219));
-        state.AutoEllipsis=true;state.BackColor=Color.FromArgb(42,90,80);state.TextAlign=ContentAlignment.MiddleCenter;SetHint(state);
+        state=Put(new ConnectionBadge{Text="未连接",Font=new Font(Font.FontFamily,9.5f,FontStyle.Bold)},318,31,160,34);
+        state.TextChanged+=(sender,args)=>tip.SetToolTip(state,state.Text);
         centerButton=Outer("晴山管理中心",24,115,145,36,()=>ActivateRoute(true),Color.White,teal);
         centerButton.Font=new Font(Font.FontFamily,10,FontStyle.Bold);centerButton.AccessibleName="晴山管理中心";
         directRoute=Outer("OpenAI 隧道",170,115,144,36,()=>ActivateRoute(false),soft,sub);
@@ -296,6 +296,7 @@ internal sealed partial class Dashboard:Surface {
             ForeColor=dark,BackColor=faint,AccessibleName="本次共享位置"},48,241,388,85);
         info=CardText("",177,185,126,30,9,false,sub);SetHint(info);
         var drives=B("一键授权全部磁盘",33,352,159,32,AllDrives,Color.White,teal);
+        tip.SetToolTip(drives,"将当前可用的本地磁盘加入范围。无需全部共享时，请只添加所需文件夹。");
         removePath=B("移除选中",252,352,98,32,RemoveSelected,Color.White,sub);
         var clear=B("清空列表",352,352,96,32,ClearPaths,Color.White,sub);
         CardText("访问权限",500,182,230,32,12,true);
@@ -320,7 +321,7 @@ internal sealed partial class Dashboard:Surface {
             B("申请密钥",616,468,162,33,()=>Open("https://platform.openai.com/settings/organization/api-keys")),
             CardText("使用 Windows 专用隧道。运行密钥只在本机填写，请勿发送给聊天助手。",41,539,737,25,9,false,sub)});
         description=L("",24,540,467,30,9.5f,true);
-        latest=L("关闭客户端即停止共享。",24,570,475,26,8.8f,false,sub);
+        latest=L("本机自检可离线完成，不会连接服务器。",24,570,475,26,8.8f,false,sub);
         SetHint(description);SetHint(latest);
         test=Outer("本机自检",498,549,114,42,Check,Color.White,teal);
         primary=Outer("连接管理中心",632,549,168,42,StartRoute,teal,Color.White);
@@ -394,7 +395,7 @@ internal sealed partial class Dashboard:Surface {
         emptyTitle.Visible=emptyNote.Visible=!listed.Visible;
         info.Text=paths.Count==0?"":paths.Count+(all?" 个磁盘":" 个文件夹");
         removePath.Enabled=!all&&listed.SelectedIndex>=0&&connection==null&&!checking;
-        if(paths.Count==0)description.Text="请先添加一个共享文件夹。";
+        if(paths.Count==0)description.Text="尚未开始共享";
         else latest.Text="系统、隐藏、链接及受保护项目除外。";
         Invalidate();
     }
