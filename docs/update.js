@@ -19,24 +19,24 @@ function resolveDownloads(meta) {
 }
 // Last verified public release. Render immediately, even if the GitHub API is unavailable.
 const baseline = {
-  "tag_name": "v4.4.0",
+  "tag_name": "v4.4.1",
   "draft": false,
   "prerelease": false,
   "published_at": "2027-01-01",
   "assets": [
     {
-      "name": "Qingshan-Mac-4.4.0.pkg",
-      "size": 532777,
+      "name": "Qingshan-Mac-4.4.1.pkg",
+      "size": 532663,
+      "digest": "sha256:35137547facc991c94bd430dd8ff151ea82169a0a3940816243509e5ee9f6756",
       "state": "uploaded",
-      "digest": "sha256:575d8dbfead7560b3bd0d5329aaf0effbaab3f77e58123b356f2cdd0a4b59c0b",
-      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.4.0/Qingshan-Mac-4.4.0.pkg"
+      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.4.1/Qingshan-Mac-4.4.1.pkg"
     },
     {
-      "name": "Qingshan-Windows-4.4.0-Setup.exe",
-      "size": 12372677,
+      "name": "Qingshan-Windows-4.4.1-Setup.exe",
+      "size": 12369596,
+      "digest": "sha256:6e85d785b2db894341a9958ed625dc8a4663adc18cd74580ebe751fbc7817912",
       "state": "uploaded",
-      "digest": "sha256:da8a0b833f5b178adea0c80074b9a01366b300a9a9a960cb460bdf2a6c3573dd",
-      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.4.0/Qingshan-Windows-4.4.0-Setup.exe"
+      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.4.1/Qingshan-Windows-4.4.1-Setup.exe"
     }
   ]
 };
