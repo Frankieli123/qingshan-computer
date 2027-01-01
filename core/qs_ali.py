@@ -5,6 +5,8 @@ runs the local CLI. Core payloads are JSON-RPC data, never local commands.
 import copy
 import http.client
 import json
+import secrets
+from urllib.parse import urlsplit
 import re
 import time
 
@@ -54,8 +56,8 @@ _SPECS = {
     'CallCLI':('向官方 Core 提交单条 aliyun 云操作。可能产生费用或修改资源。',dict(command=STR,**FILTER),'command'),
     'RunScript':('向官方 Core 沙箱提交云任务。计费步骤请附 costManifest，未估价不表示免费。',dict(script=STR,costManifest=OBJ),'script'),
     'GetTask':('按 processID 查询已提交的 Core 任务。',dict(processID=STR,pollIntervalSeconds=bounded(1,10),waitTimeoutSeconds=bounded(0,30)),'processID'),
-    'RunIaC':('向官方 Core 提交 IaC 计划或按已核对的 previousProcessId 执行、销毁。仅接受内联计划。',dict(action=enum('plan','apply','destroy'),code=STR,previousProcessId=STR),''),
-    'GetPresignedUrl':('请求 OSS 上传或下载签名。签名链接不会返回聊天，只回报请求状态。',dict(requests=dict(type='array',minItems=1,maxItems=25,items=SIGNED)),'requests')
+    'RunIaC':('向官方 Core 提交 IaC 计划或按已核对的 previousProcessId 执行、销毁。上传完成后也可使用本次返回的 local 文件引用。禁止传入真实令牌。',dict(action=enum('plan','apply','destroy'),code=STR,previousProcessId=STR,presignToken={'type':'string','pattern':'^local-[a-f0-9]{32}$','description':'仅限本会话返回的 local 文件引用，不是云凭据。'}),''),
+    'GetPresignedUrl':('请求 OSS 上传或下载签名。链接只显示在当前电脑，上传后才可将本地文件引用用于 IaC 计划。',dict(requests=dict(type='array',minItems=1,maxItems=25,items=SIGNED)),'requests')
 }
 NAMES = {PREFIX+suffix.lower():'AlibabaCloud___'+suffix for suffix in _SPECS}
 def tools(row=None):
@@ -117,6 +119,14 @@ def _check_input(name,args):
         raise ValueError(INVALID)
     suffix=NAMES[name].split('___')[1]
     _,props,required=_SPECS[suffix]
+    if suffix=='RunIaC' and 'presignToken' in args:
+        ref=args['presignToken']
+        if (not isinstance(ref,str) or not re.fullmatch('local-[0-9a-f]{32}',ref)
+                or 'code' in args or args.get('action','plan')!='plan'):
+            raise ValueError(INVALID)
+        args=dict(args)
+        del args['presignToken']
+        args['code']='local file reference'
     if (not _valid(args,schema(props,required)) or len(json.dumps(args,ensure_ascii=False,allow_nan=False).encode())>120000
             or any(isinstance(args[k],str) and not args[k].strip() for k in required.split()) or _sensitive(args)):
         raise ValueError(INVALID)
@@ -189,6 +199,37 @@ def _read(response,ident,end):
         if not raw:break
     raise ValueError(PROTOCOL)
 
+def _signed_transfer(response,requests,deliver):
+    # Keep provider links in the local UI. Never route a signed URL to MCP.
+    values=response.get('structuredContent') or [i.get('text') for i in response.get('content',[]) if isinstance(i,dict)]
+    links=[]
+    tokens=[]
+    def collect(x,depth=0):
+        if depth>12:return
+        if type(x) is list:
+            for item in x:collect(item,depth+1)
+        elif type(x) is dict:
+            for k,v in x.items():
+                if k=='presignToken' and type(v) is str and re.fullmatch(r'[!-~]{1,8192}',v):tokens.append(v)
+                else:collect(v,depth+1)
+        elif type(x) is str:
+            x=x.strip()
+            if x.startswith(('{','[')):
+                try:collect(json.loads(x),depth+1)
+                except (ValueError,RecursionError):pass
+            elif x.startswith('https://') and len(x)<=8192 and re.fullmatch(r'[!-~]+',x):
+                u=urlsplit(x)
+                if (not u.username and not u.password and not u.fragment and u.query and u.port in (None,443)
+                    and re.fullmatch(r'(?:[a-z0-9-]+[.])*oss(?:-[a-z0-9-]+)?[.]aliyuncs[.]com',u.hostname or '')):
+                    links.append(x)
+    collect(values)
+    if len(links)!=len(requests) or len(set(tokens))>1 or len(links)>25:
+        raise ValueError('无法确认 OSS 签名结果格式，未向聊天发送链接。')
+    data={'links':links}
+    if tokens and all(r.get('operation','upload')=='upload' for r in requests):
+        data.update(token=tokens[0],ref='local-'+secrets.token_hex(16),until=int(time.time())+min(r.get('expires_in',900) for r in requests))
+    deliver(data)
+
 class _Proxy:
     def __init__(self,endpoint):
         target=ENDPOINT.fullmatch(validate_endpoint(endpoint))
@@ -228,7 +269,7 @@ class _Proxy:
         finally:
             conn.close()
 
-    def call(self,name,args,active=None):
+    def call(self,name,args,active=None,runner=None):
         hello=self.post(1,'initialize',dict(protocolVersion=VERSIONS[0],capabilities={},clientInfo={'name':'qingshan-client','version':'5.1.0'}))
         if hello.get('protocolVersion') not in VERSIONS:raise ValueError(PROTOCOL)
         self.version=hello['protocolVersion']
@@ -245,12 +286,23 @@ class _Proxy:
         else:raise ValueError(PROTOCOL)
         if len(matches)!=1:raise ValueError(MISSING)
         _schema_check(matches[0].get('inputSchema'),name,args)
+        uploaded=None
+        if name==PREFIX+'runiac' and 'presignToken' in args:
+            uploaded=getattr(runner,'prior',None)
+            if (type(uploaded) is not dict or uploaded.get('ref')!=args['presignToken']
+                    or uploaded.get('until',0)<=time.time() or not uploaded.get('token')):
+                raise ValueError(INVALID)
+            args=dict(args,presignToken=uploaded['token'])
         if active:active()
         result=self.post(10,'tools/call',dict(name=NAMES[name],arguments=args))
         if result.get('isError',False) is not False:raise ValueError(FAULT)
         if name==PREFIX+'getpresignedurl':
             if not result.get('content') and not result.get('structuredContent'):raise ValueError(PROTOCOL)
-            return {'ok':True,'redacted':True,'message':'Core 已响应，签名链接和授权令牌不回传聊天。请在本机完成文件操作。'}
+            deliver=getattr(runner,'deliver',None)
+            if deliver:
+                if active:active()
+                _signed_transfer(result,args['requests'],deliver)
+            return {'ok':True,'redacted':True,'message':'签名请求已处理。请在本机按地址与有效期完成传输，上传成功后再提交计划。'}
         data=result.get('structuredContent')
         if type(data) is not dict or not data:
             blocks=result.get('content')
@@ -261,7 +313,7 @@ class _Proxy:
             if data.strip().startswith(('{','[')):
                 try:data=_load(data)
                 except ValueError:pass
-        if _sensitive(data):raise ValueError(SECRET)
+        if _sensitive(data) or (uploaded and uploaded['token'] in str(data)):raise ValueError(SECRET)
         if len(json.dumps(data,ensure_ascii=False).encode())>512000:raise ValueError(TOO_LARGE)
         return {'ok':True,'tool':name,'result':data}
 
@@ -310,7 +362,7 @@ def invoke(row,name,args,run):
     if name==STATUS:return _ecs(row,args,run)
     try:_check_input(name,args)
     except (TypeError,ValueError,RecursionError):raise ValueError(INVALID) from None
-    try:return _Proxy(row.get('endpoint')).call(name,args,getattr(run,'recheck',None))
+    try:return _Proxy(row.get('endpoint')).call(name,args,getattr(run,'recheck',None),run)
     except ValueError as exc:
         if str(exc) in (EP_ERROR,AUTH,DENIED,UNAVAILABLE,FAULT,INVALID,MISSING,SECRET,TOO_LARGE,PROTOCOL):raise
         raise ValueError(PROTOCOL) from None

@@ -13,9 +13,11 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 namespace Qingshan {
 internal sealed partial class ResourceSet {
     string receiptPath;
+    readonly Dictionary<string,Map> uploadRefs=new Dictionary<string,Map>();
     readonly object receiptsLock=new object();
     internal void CloseReceipts(){
         lock(receiptsLock){
+            uploadRefs.Clear();
             if(receiptPath==null)return;
             try{
                 var dir=new DirectoryInfo(receiptPath);
@@ -92,7 +94,33 @@ internal sealed partial class ResourceSet {
         }
         if(!active())return Fail(Denied);
         var req=Json.Obj("op","invoke","row",row,"name",name,"args",parameters,"receipts",Receipts(),"approved",sensitive);
-        try{return Advanced.Run(req,active);}
+        try{
+            if(name=="alibabacloud___runiac"&&parameters.ContainsKey("presignToken")){
+                lock(receiptsLock){
+                    Map prior;
+                    if(!uploadRefs.TryGetValue(target.Id,out prior)||!Object.Equals(Json.Get(prior,"ref"),parameters["presignToken"]))return Fail(Denied);
+                    req["prior"]=prior;
+                    uploadRefs.Remove(target.Id);
+                }
+            }
+            var result=Advanced.Run(req,active);
+            if(result.ContainsKey("local_handoff")){
+                if(name!="alibabacloud___getpresignedurl"||!active())return Fail(Denied);
+                var privateData=(Map)result["local_handoff"];
+                var links=String.Join(Environment.NewLine+Environment.NewLine,((object[])privateData["links"]).Cast<string>());
+                privateData.Remove("links");
+                var note=Json.Obj("label","OSS 签名地址 · 仅在本机查看","path",links,
+                    "note","链接仅供本人在此复制。请勿发送给聊天助手。上传需另行完成。");
+                if(confirm==null||confirm("local-oss-handoff",note,active)!="approved"||!active())return Fail("已关闭签名窗口。");
+                var visible=Json.Obj("ok",true,"redacted",true,"message","链接仅在本机显示，请确认上传后再提交计划。");
+                if(privateData.ContainsKey("ref")){
+                    lock(receiptsLock){uploadRefs[target.Id]=privateData;}
+                    visible["upload_ref"]=privateData["ref"];
+                }
+                return visible;
+            }
+            return result;
+        }
         catch{return Fail("组件未完成请求。变更可能已经提交，请核对云端或主机状态，勿重复提交。");}
     }
 }

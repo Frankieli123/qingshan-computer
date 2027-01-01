@@ -99,7 +99,7 @@ internal sealed class Approval:Surface {
     internal Approval(string name,Map data,Func<bool> active):base("晴山客户端 · 仅本次授权",564,330){
         bool app=name=="win_uninstall";bool wizard=app&&Object.Equals(data["mode"],"wizard");
         bool other=!app&&name!="win_delete_permanently";
-        string label=other?"同意本次操作":app?(wizard?"启动卸载向导":"打开系统设置"):"确认永久删除";
+        string label=name=="local-oss-handoff"?"已查看":other?"同意本次操作":app?(wizard?"启动卸载向导":"打开系统设置"):"确认永久删除";
         string note=other?(string)data["note"]:app?(string)data["note"]:"不进入回收站或晴山恢复区。云同步目录中的删除可能同步到其他设备。";
         L(other?(string)data["label"]:app?"卸载应用":"永久删除",24,15,500,34,16,true,rust);
         L(other?"请核对本次操作目标":app?(string)data["label"]:String.Format("共 {0} 个文件、{1} 个文件夹，约 {2:N2} MB",data["files"],data["directories"],Convert.ToDouble(data["bytes"])/1e6),24,52,518,28,10,true);

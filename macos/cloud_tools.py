@@ -160,7 +160,8 @@ def _parse(r, data):
     except (KeyError,TypeError,AttributeError,ValueError,RecursionError):
         raise ValueError(MISMATCH) from None
 
-def invoke(rows,name,args, *,review=None,active=None,receipts=None):
+def invoke(rows,name,args, *,review=None,active=None,receipts=None,uploads=None):
+    _uploads=uploads if uploads is not None else {}
     rows=validate(rows)
     if not rows or type(args) is not dict:
         raise ValueError(DENY)
@@ -193,11 +194,26 @@ def invoke(rows,name,args, *,review=None,active=None,receipts=None):
             return api.run(*a,**kw)
         try:
             checked_run.recheck=active
+            private=[]
+            if name=='alibabacloud___getpresignedurl':
+                checked_run.deliver=private.append
+            if name=='alibabacloud___runiac' and 'presignToken' in params:
+                prior=_uploads.get(_id(r))
+                if not prior or params['presignToken']!=prior.get('ref'):raise ValueError(DENY)
+                checked_run.prior=_uploads.pop(_id(r))
             result=api.invoke(r,name,params,receipts,sensitive,checked_run)
         except ValueError as exc:
             msg=str(exc)
             raise ValueError(msg if len(msg)<200 and re.search('[一-鿿]',msg) else api.UNSURE) from None
         if active:active()
+        if private:
+            item=private[0]
+            if not review or not review(r,'local-oss-handoff',item.pop('links')):
+                raise ValueError('已关闭本机签名窗口，传输尚未核实。')
+            if active:active()
+            if 'ref' in item:
+                _uploads[_id(r)]=item
+                result['upload_ref']=item['ref']
         return result
     if set(args)=={'id'} and type(args['id']) is str:
         for row in rows:

@@ -239,6 +239,7 @@ class Reader:
         require(isinstance(roots, list) and len(roots) <= MAX_ROOTS and isinstance(rows, list))
         require(bool(roots) != bool(rows))
         self.cloud = None
+        self.uploads = {}
         self.catalog = PUB
         self.guide = GUIDE
         if rows:
@@ -1104,11 +1105,16 @@ a.addButtonWithTitle("确认一次")
 $.NSApplication.sharedApplication.activateIgnoringOtherApps(true)
 a.runModal==1001?"APPROVED":"CANCELLED"
 """
+        private_display=name=='local-oss-handoff'
+        if private_display:
+            script=script.replace("只允许本次操作？","OSS 签名地址 · 仅本机可见").replace(
+                "请核对账号、目标和完整参数。操作可能修改资源、产生费用或中断服务。",
+                "仅供本人在本机复制使用。不要在聊天里发送链接。上传需另行完成。").replace("确认一次","已查看")
         local={'名称':row['label'],'类型':row['type'],'本机配置':row['profile'],
                '地域':row['region'],'本机绑定':row['extra'],'工具':name,'请求参数':arguments}
         try:
             result=subprocess.run(['/usr/bin/osascript','-l','JavaScript','-e',script],
-                input=json.dumps(local,ensure_ascii=False,indent=2).encode('utf8'),stdout=subprocess.PIPE,
+                input=('\n\n'.join(arguments) if private_display else json.dumps(local,ensure_ascii=False,indent=2)).encode('utf8'),stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,timeout=80,env={'PATH':'/usr/bin:/bin'})
         except (OSError,subprocess.SubprocessError):return False
         self.check()
@@ -1120,7 +1126,7 @@ a.runModal==1001?"APPROVED":"CANCELLED"
             if self.transport != "official" and name != "center-list":
                 raise Refused("OFFLINE_CHECK", "离线自检不访问云或 SSH 主机。")
             try:
-                return self.cloud.invoke(self.rows, name, a, review=self.resource_review, active=self.check, receipts=self.path)
+                return self.cloud.invoke(self.rows, name, a, review=self.resource_review, active=self.check, receipts=self.path, uploads=self.uploads)
             except ValueError as exc:
                 # The adapter exposes fixed, user-safe notices only.
                 raise Refused("RESOURCE_ERROR", str(exc)) from None

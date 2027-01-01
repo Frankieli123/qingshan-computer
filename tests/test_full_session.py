@@ -243,6 +243,50 @@ class FullSession(unittest.TestCase):
             self.assertEqual(post.call_args.args[1:], ("tools/call", {"name":"AlibabaCloud___GetTask","arguments":params}))
         self.runner.assert_not_called()
 
+    def test_private_oss_handoff_and_one_use_upload(self):
+        _, reader, ids = self.reader()
+        rid = ids["ali_core"]
+        ali = self.api.qs_ali
+        plan = ali.PREFIX + "runiac"
+        sign = ali.PREFIX + "getpresignedurl"
+        fake_url = "https://example.oss-cn-hangzhou.aliyuncs.com/test?fixture=sample"
+        fixture = "offline-example-only"
+        seen = []
+        def reply(ident, method, params):
+            if method == "initialize":
+                return {"protocolVersion":"2025-06-18"}
+            if method == "tools/list":
+                return {"tools":[dict(name=ali.NAMES[t["name"]], inputSchema=t["inputSchema"])
+                                 for t in ali.tools() if t["name"] in (sign,plan)]}
+            if method == "tools/call":
+                seen.append(params["name"])
+                if params["name"] == ali.NAMES[sign]:
+                    return {"structuredContent":{"items":[{"url":fake_url, "presignToken":fixture}]}}
+                self.assertEqual(params["arguments"],dict(action="plan", presignToken=fixture))
+                return {"structuredContent":{"status":"received"}}
+
+        with patch.object(reader,"resource_review",return_value=True) as review, \
+                patch.object(ali._Proxy, "post", side_effect=reply):
+            args = dict(resource_id=rid, requests=[dict(operation="upload")])
+            review.side_effect = [True,False]
+            cancel = self.call(reader,sign,False,**args)
+            review.side_effect = None
+            msg = self.call(reader,sign,**args)
+            review.assert_called_with(ALI,"local-oss-handoff",[fake_url])
+            ref = msg["upload_ref"]
+            self.assertRegex(ref, "^local-[a-f0-9]{32}$")
+            _, fresh, fresh_ids = self.reader()
+            with patch.object(fresh,"resource_review",return_value=True):
+                self.call(fresh,plan,False,resource_id=fresh_ids["ali_core"],action="plan",presignToken=ref)
+            self.call(reader,plan,False,resource_id=rid,action="plan",presignToken=fixture)
+            ok = self.call(reader,plan,resource_id=rid,action="plan",presignToken=ref)
+            replay = self.call(reader,plan,False,resource_id=rid,action="plan",presignToken=ref)
+            for data in [cancel,msg,ok,replay]:
+                self.assertNotIn(fake_url, str(data))
+                self.assertNotIn(fixture, str(data))
+            self.assertEqual(seen,[ali.NAMES[sign],ali.NAMES[sign],ali.NAMES[plan]])
+            self.runner.assert_not_called()
+
     def test_core_revoked_during_discovery_does_not_submit(self):
         session, reader, ids = self.reader()
         def reply(ident, method, params):

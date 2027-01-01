@@ -12,13 +12,13 @@
 | 腾讯云账号 | 39 项，含 16 项变更 | 使用支持所选产品的 tccli，可用 `tccli auth login --profile work` 登录后填写 work。账号模式会访问所选配置可用的多个地域。 |
 | SSH 工作区 | 5 项，含固定检查、文本读写与版本核对 | 本机已验证的 SSH 别名，目标 Linux 主机已安装 /usr/bin/python3，非 root 用户独占的 0700 目录，如 /srv/qingshan。文本上限 128 KiB。|
 
-在本机运行官方代理时，使用自己的配置名及 Core 服务 ID 替换以下示例值。只有代理实际列出 Core 服务才能调用。确认浏览器授权时请核对身份。不要将代理绑定到公网或局域网，其他本机程序也可能访问该端口。
+在本机运行官方代理时，将 work 换为自己的本机配置名，将引号中的整段路径换为阿里云控制台中自己账号的 Core 服务路径。确认浏览器授权时请核对身份。不要将代理绑定到公网或局域网，其他本机程序也可能访问该端口。
 
 ```
-aliyun utils mcp-proxy --host 127.0.0.1 --port 8088 --profile work --allowed-servers YOUR_CORE_ID
+aliyun utils mcp-proxy --host 127.0.0.1 --port 8088 --profile work --allowed-servers "/accounts/ACCOUNT/id/SERVICE/mcp"
 ```
 
-本版仅接受官方代理列出的 http://127.0.0.1:端口/accounts/数字账号/id/服务ID/mcp 格式。产品级端点不能代替 Core。每次调用核对上游目录。只在云端执行受保护的 Core 操作，不接受本机任意命令。签名 URL、令牌不回传聊天，IaC 只支持内联计划及基于已有任务的操作。腾讯云变更以本机确认为准，回执在本次授权内有效，成功提交不代表任务完成。Makers 等服务需要 tccli 提供相应产品及版本。CLI 安装与浏览器授权仍由用户在本机完成。
+将官方 Core 地址的主机部分替换为本机代理。仅接受 http://127.0.0.1:端口/accounts/数字账号/id/服务ID/mcp 格式。产品级端点不能代替 Core。每次调用核对上游目录。只在云端执行受保护的 Core 操作，不接受本机任意命令。匹配的 OSS 签名链接仅在本机弹窗显示。需自行完成传输。单次上传签名若附带可用的文件引用，聊天仅得到临时 upload_ref。本人确认上传后可在同一会话、同一资源上将它作为 RunIaC 的 presignToken 参数提交一次计划。不要提供真实令牌。也可使用内联计划及已有任务。腾讯云变更以本机确认为准，回执在本次授权内有效，成功提交不代表任务完成。Makers 等服务需要 tccli 提供相应产品及版本。CLI 安装与浏览器授权仍由用户在本机完成。
 
 [阿里云代理说明](https://help.aliyun.com/zh/openapi/use-aliyun-mcp-proxy-agent-openapi-mcp-server) · [腾讯云 CLI 登录](https://cloud.tencent.com/document/product/440/111345)
 
@@ -45,7 +45,7 @@ Mac 支持 macOS 13 以上、Apple 芯片或 Intel，需 Python 3.9 以上及官
 | 腾讯云 | 已完成登录的 tccli 配置名、地域、CVM 实例 ID | center-tencent 只返回名称、状态与地域 |
 | SSH | 已设好并确认主机指纹的 OpenSSH 别名，需支持免交互登录 | center-ssh 执行固定 uptime，仅返回运行时长 |
 
-使用只读云账号，不要将不同账号复用同一配置名。配置名、SSH 别名与凭据绑定由本机管理。改动配置或切换账号前先停止会话，重新确认目标。本版不提供云账号登录向导，不保证授权持续有效，不支持自定义远程命令。SSH 通过系统客户端读取本机受信任的配置，不自动接受主机指纹。加载密钥需要交互的主机可能无法连接。
+只查询时建议用只读账号。不要将不同账号复用同一配置名。配置名、SSH 别名与凭据绑定由本机管理。改动配置或切换账号前先停止会话，重新确认目标。本版不提供云账号登录向导，不保证授权持续有效，不支持自定义远程命令。SSH 通过系统客户端读取本机受信任的配置，不自动接受主机指纹。加载密钥需要交互的主机可能无法连接。
 
 Mac 在 /opt/homebrew/bin、/usr/local/bin 或 /usr/bin 查找云 CLI；SSH 使用 /usr/bin/ssh。Windows 只识别 Program Files 或 Program Files (x86) 下 QingshanCLI、aliyun、tccli 或对应厂商 CLI 目录中的 aliyun.exe 或 tccli.exe，并使用系统 OpenSSH。不会使用随意指定的路径或批处理脚本。云 CLI 和 SSH 只在实际查询时启动，缺少某一种不影响其他模块。
 
