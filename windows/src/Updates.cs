@@ -42,6 +42,8 @@ internal sealed class Release {
         return u!=null&&u.IsAbsoluteUri&&u.Scheme=="https"&&u.IsDefaultPort&&u.UserInfo==""&&
             (u.Host=="release-assets.githubusercontent.com"||u.Host=="objects.githubusercontent.com");
     }
+    // Follow the OS TLS policy, even on legacy .NET Framework installations.
+    static Release(){ServicePointManager.SecurityProtocol=SecurityProtocolType.SystemDefault;}
     static HttpWebResponse Open(string url,bool binary){
         var current=new Uri(url);
         for(int i=0;i<4;i++){
@@ -49,6 +51,7 @@ internal sealed class Release {
             r.AllowAutoRedirect=false;r.Timeout=binary?20000:8500;r.ReadWriteTimeout=binary?30000:8500;
             r.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             r.UseDefaultCredentials=false;
+            if(!binary)r.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
             r.UserAgent="Qingshan-Updates/"+Protocol.Version;
             r.Accept=binary?"application/octet-stream":url==Endpoint?"application/vnd.github+json":"*/*";
             var res=(HttpWebResponse)r.GetResponse();
@@ -77,6 +80,9 @@ internal sealed class Release {
             }
             if(web.Status==WebExceptionStatus.Timeout)return "连接超时";
             if(web.Status==WebExceptionStatus.NameResolutionFailure)return "域名解析失败";
+            if(web.Status==WebExceptionStatus.SecureChannelFailure)return "TLS 连接失败";
+            if(web.Status==WebExceptionStatus.ProxyNameResolutionFailure)return "代理地址解析失败";
+            if(web.Status==WebExceptionStatus.ConnectFailure)return "无法连接服务器";
             if(web.Status==WebExceptionStatus.TrustFailure)return "证书验证失败";
             return "网络连接失败";
         }
@@ -95,15 +101,34 @@ internal sealed class Release {
             return Parse(Json.Parse(Encoding.UTF8.GetString(buf.ToArray())));
         }
     }
+    static bool Temporary(WebException e){
+        var response=e.Response as HttpWebResponse;
+        if(response!=null){
+            int code=(int)response.StatusCode;
+            return code==408||code==502||code==503||code==504;
+        }
+        return e.Status==WebExceptionStatus.Timeout||e.Status==WebExceptionStatus.ConnectFailure||
+            e.Status==WebExceptionStatus.ConnectionClosed||e.Status==WebExceptionStatus.ReceiveFailure||
+            e.Status==WebExceptionStatus.KeepAliveFailure||e.Status==WebExceptionStatus.SendFailure;
+    }
     internal static Release Lookup(Func<string,Release> get){
         string[] locations={Endpoint,Pages+"latest.json",Mirror+"latest.json"};
         string[] labels={"GitHub","更新中心","备用清单"};
         var found=new Release[locations.Length];
         var errors=new string[locations.Length];
-        Parallel.For(0,locations.Length,i=>{
-            try{found[i]=get(locations[i]);}
-            catch(Exception e){errors[i]=labels[i]+" "+Reason(e);}
-        });
+        var retry=new bool[locations.Length];
+        Action<int> query=i=>{
+            try{found[i]=get(locations[i]);errors[i]=null;}
+            catch(Exception e){
+                retry[i]=e is WebException&&Temporary((WebException)e);
+                errors[i]=labels[i]+" "+Reason(e);
+            }
+        };
+        Parallel.For(0,locations.Length,query);
+        if(found.All(f=>f==null)&&retry.Any(r=>r)){
+            System.Threading.Thread.Sleep(600);
+            Parallel.For(0,locations.Length,i=>{if(retry[i])query(i);});
+        }
         var known=new Dictionary<string,Release>();
         Release best=null;
         for(int i=0;i<locations.Length;i++){
@@ -117,7 +142,7 @@ internal sealed class Release {
                 best=now;
             }
         }
-        if(best==null)throw new UpdateIssue("查询失败。"+String.Join("；",errors));
+        if(best==null)throw new UpdateIssue(String.Join("；",errors));
         return best;
     }
     internal static Release Latest(){return Lookup(ReadSource);}
@@ -189,7 +214,7 @@ internal sealed class UpdateCenter:Surface {
         L("软件更新",26,20,290,34,17,true);
         L("Windows    /    "+Protocol.Version,315,24,208,28,10,true,teal).TextAlign=ContentAlignment.MiddleRight;
         Line(68,550);
-        current=L("检查 GitHub 正式版本",26,83,490,31,12,true);
+        current=L("检查正式版本",26,83,490,31,12,true);
         detail=L("只查询公开发布信息。不会上传隧道配置或文件。",26,116,496,58,9.5f,false,sub);
         progress=Put(new ProgressBar(),26,180,496,9);progress.Visible=false;
         var auto=Put(new CheckBox{Text="每次启动时自动检查更新",Checked=Automatic},26,196,485,33);
@@ -239,8 +264,10 @@ internal sealed class UpdateCenter:Surface {
             }
             busy=false;DialogResult=DialogResult.OK;Close();
         }catch(Exception e){
-            current.Text=release==null?"版本查询失败":package==null?"下载安装包失败":"安装器未启动";
-            detail.Text=(e is InvalidDataException?"大小或 SHA-256 校验失败，已停止。":Release.Reason(e))+" 可打开更新中心核对。";
+            bool lookup=release==null||!release.Newer;
+            current.Text=lookup?"版本查询失败":package==null?"下载安装包失败":"安装器未启动";
+            detail.Text=lookup?Release.Reason(e)+"。\n可切换网络重试，或从聊天取得离线安装包。":
+                (e is InvalidDataException?"大小或 SHA-256 校验失败，已停止。":Release.Reason(e))+" 可打开更新中心核对。";
             package=null;release=null;action.Text="重新检查";
         }finally{busy=false;if(!IsDisposed){action.Enabled=true;progress.Visible=false;}}
     }

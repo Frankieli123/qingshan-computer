@@ -78,6 +78,30 @@ internal sealed class Job:IDisposable {
     public bool Owns(Process p){bool ok;return handle!=IntPtr.Zero&&IsProcessInJob(p.Handle,handle,out ok)&&ok;}
     public void Dispose(){var h=Interlocked.Exchange(ref handle,IntPtr.Zero);if(h!=IntPtr.Zero)CloseHandle(h);}
 }
+// One incident can span several failed probes. No tool access while offline.
+internal sealed class LinkHealth {
+    public enum Change { Waiting, Online, Steady, Interrupted, Restart, Stop, Timeout }
+    internal const int GraceSeconds=45;
+    internal readonly bool retry;
+    internal bool Ready{get;private set;}
+    internal bool WasOnline{get;private set;}
+    internal double Since{get;private set;}
+    double outage;
+    internal LinkHealth(bool reconnect){retry=reconnect;}
+    internal Change Observe(bool healthy,double seconds){
+        if(WasOnline&&!Ready&&seconds-outage>=GraceSeconds)return Change.Restart;
+        if(healthy){
+            if(Ready)return Change.Steady;
+            Ready=WasOnline=true;Since=seconds;return Change.Online;
+        }
+        if(!WasOnline)return seconds>=100?Change.Timeout:Change.Waiting;
+        if(!Ready)return Change.Waiting;
+        Ready=false;outage=seconds;
+        return retry?Change.Interrupted:Change.Stop;
+    }
+    static readonly int[] Delays={2,5,10,20,40,60};
+    internal static int Delay(int attempt){return Delays[Math.Min(attempt,Delays.Length-1)];}
+}
 internal sealed class Connection {
     [DllImport("kernel32.dll")]static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out uint pid);
     [DllImport("kernel32.dll")]static extern void GetNativeSystemInfo(IntPtr info);
@@ -109,24 +133,34 @@ internal sealed class Connection {
         }catch{f.Dispose();throw;}
     }
     readonly Dictionary<string,string> roots;
-    readonly bool write,full,automatic;
+    readonly bool write,full,automatic,reconnect;
     readonly Action<string,string> report;
     readonly Action<string> log;
     readonly Action<string> done;
     readonly Func<string,Map,Func<bool>,string> ask;
     readonly ManualResetEvent closed=new ManualResetEvent(false);
-    volatile bool revoked,linked,pipeEnded,seen,confirmed;
-    volatile string problem;
+    volatile bool revoked;
+    sealed class Link {
+        internal volatile bool linked,pipeEnded,seen,confirmed,finished;
+        internal volatile string problem;
+        internal void Feedback(object sender,DataReceivedEventArgs e){
+            var msg=Classify(e.Data);if(msg!=null)problem=msg;
+        }
+    }
+    Dictionary<string,string> snapshot;
+    bool everOnline;
+    const string PositionsChanged="授权位置已变化或不可访问。请重新选择位置再连接。";
+    const string Expired="24 小时授权已结束。";
     readonly Stopwatch lease=Stopwatch.StartNew();
-    public Connection(Dictionary<string,string> locations,bool writable,bool all,bool renew,Action<string,string> status,Action<string> activity,Func<string,Map,Func<bool>,string> review,Action<string> finish){
+    public Connection(Dictionary<string,string> locations,bool writable,bool all,bool renew,bool retry,Action<string,string> status,Action<string> activity,Func<string,Map,Func<bool>,string> review,Action<string> finish){
         roots=new Dictionary<string,string>(locations);
-        write=writable;full=all;automatic=renew;report=status;log=activity;ask=review;done=finish;
+        write=writable;full=all;automatic=renew;reconnect=retry;report=status;log=activity;ask=review;done=finish;
     }
     volatile Protocol currentService;
     internal Map CurrentCopy(){var s=currentService;return s==null?null:s.CurrentCopy();}
     internal bool CopyControl(string id,string op){var s=currentService;return s!=null&&s.LocalControl(id,op);}
     public void Stop(){revoked=true;closed.Set();}
-    bool Live(){return !revoked&&!pipeEnded&&(automatic||lease.Elapsed.TotalHours<24);}
+    bool Live(){return !revoked&&(automatic||lease.Elapsed.TotalHours<24);}
     internal static bool ValidId(string id){return Regex.IsMatch(id,@"\Atunnel_(?:[a-z0-9]{4}_)?[a-z0-9]{32}\z");}
     public void Start(string id,string key){
         if(!ValidId(id)||key.Length<12||key.Length>2048||!Regex.IsMatch(key,@"\A[!-~]+\z")||key.StartsWith("sk-admin-",StringComparison.OrdinalIgnoreCase))
@@ -154,7 +188,6 @@ internal sealed class Connection {
         if(Regex.IsMatch(line,@"(?i)unknown flag|flag provided but not defined|invalid mcp.command|invalid mcp\.command"))return "隧道客户端的启动参数不兼容。";
         return null;
     }
-    void Feedback(object s,DataReceivedEventArgs e){var msg=Classify(e.Data);if(msg!=null)problem=msg;}
     static bool Probe(string file) {
         try{
             if(!File.Exists(file)||new FileInfo(file).Length>256)return false;
@@ -172,11 +205,12 @@ internal sealed class Connection {
                     }
                 }
             }
-        }catch{}
+        }catch(WebException e){if(e.Response!=null)e.Response.Close();}
+        catch{}
         return false;
     }
     internal static bool TestHealth(string file){return Probe(file);}
-    void Relay(NamedPipeServerStream channel,Job job,Protocol service) {
+    void Relay(NamedPipeServerStream channel,Job job,Protocol service,Link link) {
         try {
             channel.WaitForConnection();
             uint pid;
@@ -184,19 +218,47 @@ internal sealed class Connection {
             using(var peer=Process.GetProcessById((int)pid)) {
                 if(!job.Owns(peer)||!String.Equals(peer.MainModule.FileName,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Qingshan.exe"),StringComparison.OrdinalIgnoreCase))return;
             }
-            linked=true;
-            PipeBridge.Serve(channel,channel,service,Live,()=>{seen=true;});
-        }catch{}finally{pipeEnded=true;closed.Set();}
+            link.linked=true;
+            PipeBridge.Serve(channel,channel,service,()=>Live()&&!link.finished,()=>{link.seen=true;});
+        }catch{}finally{link.confirmed=false;link.pipeEnded=true;}
     }
     void Run(string id,string key) {
         string message="已停止共享。";
+        int attempts=0;
+        try{
+            while(Live()){
+                bool stable=false;
+                var link=new Link();
+                bool transient=Attempt(id,key,link,out message,out stable);
+                if(link.problem!=null){message=link.problem;break;}
+                if(!Live()||!RetryAllowed(reconnect,everOnline,transient,link.problem))break;
+                if(stable)attempts=0;
+                int delay=LinkHealth.Delay(attempts);
+                attempts=Math.Min(5,attempts+1);
+                report("正在重连","通道中断，"+delay+" 秒后重试。仅使用本次授权位置，可点击停止共享。");
+                if(closed.WaitOne(delay*1000))break;
+            }
+        }catch{message="连接异常，请重新连接或运行本机自检。";}
+        finally{
+            if(revoked)message="已停止共享。";
+            else if(!Live())message=Expired;
+            revoked=true;key=null;done(message);
+        }
+    }
+    internal static bool RetryAllowed(bool enabled,bool online,bool transient,string terminal){
+        return enabled&&online&&transient&&terminal==null;
+    }
+    bool Attempt(string id,string key,Link link,out string message,out bool stable){
+        message="已停止共享。";stable=false;
         string health=Path.Combine(PrivateDir,"health-"+Guid.NewGuid().ToString("N")+".url");
         Process child=null;Protocol service=null;Job job=null;NamedPipeServerStream server=null;
         try {
             Directory.CreateDirectory(PrivateDir);
             // Discovery can run before the first poll. File actions need observed
             // control-plane health, not just a listening process.
-            service=new Protocol(roots,write,full,automatic,()=>Live()&&problem==null&&confirmed,ask,log);
+            service=new Protocol(roots,write,full,automatic,()=>Live()&&!link.finished&&!link.pipeEnded&&link.problem==null&&link.confirmed,ask,log);
+            if(snapshot==null)snapshot=service.RootSnapshot();
+            else if(!service.SameRoots(snapshot)){message=PositionsChanged;return false;}
             currentService=service;
             var access=new PipeSecurity();
             access.SetAccessRuleProtection(true,false);
@@ -206,42 +268,56 @@ internal sealed class Connection {
             job=new Job();
             string arch=Architecture;
             using(var file=Verified(arch)){
-                if(!Live())return;
+                if(!Live())return false;
                 child=new Process{StartInfo=StartInfo(ClientPath(arch),id,key,name,health)};
-                child.ErrorDataReceived+=Feedback;child.OutputDataReceived+=Feedback;
+                child.ErrorDataReceived+=link.Feedback;child.OutputDataReceived+=link.Feedback;
                 if(!child.Start())throw new InvalidOperationException("官方客户端启动失败。");
                 job.Add(child);child.StartInfo.EnvironmentVariables.Remove("CONTROL_PLANE_API_KEY");key=null;
                 child.StandardInput.Close();child.BeginErrorReadLine();child.BeginOutputReadLine();
             }
-            var t=new Thread(()=>Relay(server,job,service)){IsBackground=true};t.Start();
-            bool ready=false;var waiting=Stopwatch.StartNew();
+            var t=new Thread(()=>Relay(server,job,service,link)){IsBackground=true};t.Start();
+            var monitor=new LinkHealth(reconnect);
+            var waiting=Stopwatch.StartNew();
             while(!closed.WaitOne(900)){
-                if(!Live()||child.HasExited||problem!=null)break;
-                if(linked&&Probe(health)) {
-                    confirmed=true;
-                    if(!ready){ready=true;report("已连接","OpenAI 已响应，正在共享所选位置。");}
-                }else if(ready){
-                    confirmed=false;message="连接中断，共享已停止。请核对网络后重新连接。";break;
-                }else if(waiting.Elapsed.TotalSeconds>100){message="未确认 OpenAI 已连接，请检查网络和 Tunnel ID。";break;}
-                else if(linked)report("连接中",seen?"已收到请求，正在核对通道状态。":"本机服务已就绪，等待 OpenAI 首次响应。");
+                if(!Live()||link.problem!=null||link.pipeEnded||child.HasExited)break;
+                bool healthy=link.linked&&Probe(health);
+                if(!Live()||link.problem!=null||link.pipeEnded||child.HasExited)break;
+                if(!healthy)link.confirmed=false;
+                var change=monitor.Observe(healthy,waiting.Elapsed.TotalSeconds);
+                if(change==LinkHealth.Change.Online){
+                    if(!service.SameRoots(snapshot)){message=PositionsChanged;return false;}
+                    if(!Live()||link.problem!=null||link.pipeEnded||child.HasExited)break;
+                    link.confirmed=true;everOnline=true;
+                    report("已连接",write?"正在共享本次授权位置，可读写普通文件和源码。":"正在只读共享。切换完全读写请先停止共享。");
+                }else if(change==LinkHealth.Change.Steady){
+                    if(waiting.Elapsed.TotalSeconds-monitor.Since>=60)stable=true;
+                }else if(change==LinkHealth.Change.Interrupted){
+                    report("等待恢复","通道暂时不可用，已暂停文件操作。持续 45 秒将重新连接。");
+                }else if(change==LinkHealth.Change.Restart||change==LinkHealth.Change.Stop){
+                    message="通道中断，已停止共享。请检查网络后重新连接。";return true;
+                }else if(change==LinkHealth.Change.Timeout){
+                    message="未确认 OpenAI 已连接，请检查网络和 Tunnel ID。";return true;
+                }else if(!monitor.WasOnline&&link.linked){
+                    report(everOnline?"正在重连":"连接中",link.seen?"已收到请求，正在核对通道状态。":"本机服务已就绪，等待 OpenAI 首次响应。");
+                }
                 if(automatic&&lease.Elapsed.TotalHours>=24){lease.Restart();log("连接授权已续期 24 小时");}
             }
-            if(!revoked) {
-                if(problem!=null)message=problem;
-                else if(!automatic&&lease.Elapsed.TotalHours>=24)message="24 小时授权已结束。";
-                else if(pipeEnded||child.HasExited)message="连接组件已退出，请检查密钥和隧道设置，再做本机自检。";
-            }
-        }catch(InvalidOperationException){message="连接未能启动，请检查选中的位置和隧道设置，并运行本机自检。";}
-        catch{message="无法启动本机组件，请检查安装是否完整或是否被系统策略阻止。";}
+            if(link.problem!=null){message=link.problem;return false;}
+            if(!Live())return false;
+            message="连接组件已退出，请检查隧道配置或运行本机自检。";
+            return true;
+        }catch(InvalidOperationException){
+            message=everOnline?PositionsChanged:"连接未能启动，请检查授权位置、隧道设置并运行本机自检。";return false;
+        }catch{message="无法启动本机组件，请检查安装是否完整或是否被系统策略阻止。";return false;}
         finally{
-            currentService=null;revoked=true;key=null;if(service!=null)service.Revoke();
+            link.finished=true;link.confirmed=false;currentService=null;key=null;if(service!=null)service.Revoke();
             if(job!=null)job.Dispose();
+            try{if(child!=null&&child.HasExited)child.WaitForExit();}catch{}
             try{if(child!=null&&!child.HasExited)child.Kill();}catch{}
             try{if(server!=null)server.Dispose();}catch{}
             try{if(child!=null)child.Dispose();}catch{}
             try{if(service!=null)service.Dispose();}catch{}
             try{File.Delete(health);}catch{}
-            done(message);
         }
     }
 }

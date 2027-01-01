@@ -12,12 +12,13 @@ using System.Text;
 using System.Windows.Forms;
 using Map=System.Collections.Generic.Dictionary<string,object>;
 
+[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.7.2")]
 [assembly:AssemblyTitle("晴山文件连接")]
 [assembly:AssemblyDescription("晴山文件连接 for Windows")]
 [assembly:AssemblyCompany("晴山")]
 [assembly:AssemblyProduct("晴山文件连接")]
-[assembly:AssemblyVersion("4.5.3.0")]
-[assembly:AssemblyFileVersion("4.5.3.0")]
+[assembly:AssemblyVersion("4.5.4.0")]
+[assembly:AssemblyFileVersion("4.5.4.0")]
 namespace Qingshan {
 internal static class Program {
     [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
@@ -119,7 +120,8 @@ internal sealed class Approval:Surface {
 internal sealed class Dashboard:Surface {
     const int W=704;
     readonly TextBox tunnel,secret;
-    readonly CheckBox remember,renew,write;
+    readonly CheckBox remember,renew,reconnect;
+    readonly RadioButton write,read;
     readonly Label state,description,latest,info;
     readonly ListBox listed;
     readonly Button primary,test,holdTask,endTask;
@@ -156,37 +158,54 @@ internal sealed class Dashboard:Surface {
             }
         }finally{showingUpdates=false;}
     }
-    internal Dashboard():base("晴山文件连接 4.5.3  ·  Windows",W,638){
+    RadioButton AccessChoice(string label,int x,int width){
+        var option=Put(new RadioButton{Text=label,AccessibleName=label,Appearance=Appearance.Button,
+            TextAlign=ContentAlignment.MiddleCenter,FlatStyle=FlatStyle.Flat,UseVisualStyleBackColor=false,
+            Cursor=Cursors.Hand,BackColor=soft,ForeColor=dark,Font=new Font(Font.FontFamily,10,FontStyle.Bold)},x,84,width,38);
+        option.FlatAppearance.BorderSize=0;
+        option.FlatAppearance.CheckedBackColor=teal;
+        option.CheckedChanged+=(sender,args)=>{
+            option.BackColor=option.Checked?teal:soft;
+            option.ForeColor=option.Checked?Color.White:dark;
+            if(option.Checked&&description!=null&&connection==null)
+                description.Text=option==write?"完全读写已选。可以编辑授权位置内的文件、源码和扩展清单。":"只读已选。需要修改文件时，请在连接前选择完全读写。";
+        };
+        return option;
+    }
+    internal Dashboard():base("晴山文件连接 4.5.4  ·  Windows",W,638){
         var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("Mark.png");
         if(image!=null)Put(new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},26,20,48,48);
         L("晴山文件连接",88,13,320,34,15,true);
-        L("WINDOWS    /    4.5.3",90,45,302,21,8.5f,true,sub);
+        L("WINDOWS    /    4.5.4",90,45,302,21,8.5f,true,sub);
         updateButton=B("软件更新",382,25,128,32,Updates,Color.White,teal);
         state=L("未连接",522,25,155,32,10,true,teal);state.TextAlign=ContentAlignment.MiddleCenter;state.BackColor=soft;
-        Line(85,W);
-        L("01    OpenAI 隧道",26,97,245,32,11,true);
-        B("新建隧道",469,97,98,30,()=>Open("https://platform.openai.com/settings/organization/tunnels"),Color.White);
-        B("申请密钥",572,97,105,30,()=>Open("https://platform.openai.com/settings/organization/api-keys"),Color.White);
-        L("Tunnel ID",27,138,110,27,9.5f,true);
-        L("运行密钥",27,176,105,27,9.5f,true);
-        tunnel=Put(new TextBox{MaxLength=48,AccessibleName="Windows 专用 Tunnel ID",BorderStyle=BorderStyle.FixedSingle},147,139,530,29);
-        secret=Put(new TextBox{MaxLength=2048,AccessibleName="运行密钥",UseSystemPasswordChar=true,BorderStyle=BorderStyle.FixedSingle},147,177,530,29);
-        remember=Put(new CheckBox{Text="在当前 Windows 账户中加密保存连接信息"},146,209,378,27);
-        var forget=B("清除已存信息",544,207,133,30,Forget,Color.White,sub);
-        L("请使用 Windows 专用隧道。密钥只在本机填写，不要发给聊天助手。",27,240,648,24,9,false,sub);
-        Line(276,W);
-        L("02    授权位置",26,287,195,34,11,true);
-        var choose=B("选择文件夹",274,289,112,32,Pick);
-        var drives=B("一键授权全部磁盘",396,289,164,32,AllDrives);
-        var clear=B("清空列表",570,289,107,32,ClearPaths);
-        listed=Put(new ListBox{BorderStyle=BorderStyle.FixedSingle,HorizontalScrollbar=true,IntegralHeight=false,ForeColor=dark,BackColor=Color.FromArgb(248,251,250)},27,332,650,76);
-        info=L("",27,410,650,26,9,false,sub);
-        write=Put(new CheckBox{Text="完全读写（含源码和扩展清单）"},26,438,238,32);
-        renew=Put(new CheckBox{Text="自动续期（每 24 小时）"},265,438,236,32);
-        B("已安装的应用",526,438,151,32,()=>Open("ms-settings:appsfeatures"),Color.White,sub);
-        L("默认只读。卸载应用需全部磁盘读写。永久删除和卸载均须在本机确认。",27,472,650,26,9,false,sub);
+        L("访问权限",26,85,92,36,11,true);
+        read=AccessChoice("只读",121,102);
+        write=AccessChoice("完全读写",229,134);
+        read.Checked=true;
+        reconnect=Put(new CheckBox{Text="断线自动重连",Checked=true},383,87,148,33);
+        renew=Put(new CheckBox{Text="自动续期",AccessibleDescription="每 24 小时续期"},536,87,137,33);
+        Line(130,W);
+        L("01    OpenAI 隧道",26,137,245,32,11,true);
+        B("新建隧道",469,137,98,30,()=>Open("https://platform.openai.com/settings/organization/tunnels"),Color.White);
+        B("申请密钥",572,137,105,30,()=>Open("https://platform.openai.com/settings/organization/api-keys"),Color.White);
+        L("Tunnel ID",27,178,110,27,9.5f,true);
+        L("运行密钥",27,216,105,27,9.5f,true);
+        tunnel=Put(new TextBox{MaxLength=48,AccessibleName="Windows 专用 Tunnel ID",BorderStyle=BorderStyle.FixedSingle},147,179,530,29);
+        secret=Put(new TextBox{MaxLength=2048,AccessibleName="运行密钥",UseSystemPasswordChar=true,BorderStyle=BorderStyle.FixedSingle},147,217,530,29);
+        remember=Put(new CheckBox{Text="在当前 Windows 账户中加密保存连接信息"},146,249,378,27);
+        var forget=B("清除已存信息",544,247,133,30,Forget,Color.White,sub);
+        L("请使用 Windows 专用隧道。密钥只在本机填写，不要发给聊天助手。",27,280,648,24,9,false,sub);
+        Line(316,W);
+        L("02    授权位置",26,327,195,34,11,true);
+        var choose=B("选择文件夹",274,329,112,32,Pick);
+        var drives=B("一键授权全部磁盘",396,329,164,32,AllDrives);
+        var clear=B("清空列表",570,329,107,32,ClearPaths);
+        listed=Put(new ListBox{BorderStyle=BorderStyle.FixedSingle,HorizontalScrollbar=true,IntegralHeight=false,ForeColor=dark,BackColor=Color.FromArgb(248,251,250)},27,372,650,76);
+        info=L("",27,450,650,26,9,false,sub);
+        L("完全读写包含源码和扩展清单。更改权限请先停止共享。自动续期每 24 小时生效。",27,475,650,26,9,false,sub);
         Line(507,W);
-        description=L("请选择本次共享的位置。关闭窗口即停止共享。",26,514,652,29,9.3f,true);
+        description=L("当前只读。要编辑文件，请在窗口顶部选择「完全读写」。",26,514,652,29,9.3f,true);
         latest=L("本机自检无需密钥，不会联网。",26,544,652,24,8.8f,false,sub);
         B("连接说明",26,580,122,39,()=>Open(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Guide.txt")),Color.White);
         test=B("本机自检",341,579,129,40,Check);
@@ -199,7 +218,7 @@ internal sealed class Dashboard:Surface {
         monitor.Tick+=(s,e)=>UpdateTransfer(connection==null?null:connection.CurrentCopy());
         Shown+=(s,e)=>{monitor.Start();AutoCheck();};
         FormClosed+=(s,e)=>monitor.Dispose();
-        edits.AddRange(new Control[]{tunnel,secret,remember,forget,choose,drives,clear,listed,write,renew,test});
+        edits.AddRange(new Control[]{tunnel,secret,remember,forget,choose,drives,clear,listed,read,write,reconnect,renew,test});
         FormClosing+=(s,e)=>{if(connection!=null)connection.Stop();};
         Shown+=(s,e)=>{
             try{var pair=LocalOptions.Load();if(pair!=null){tunnel.Text=pair[0];secret.Text=pair[1];remember.Checked=true;}}
@@ -313,17 +332,18 @@ internal sealed class Dashboard:Surface {
         if(key.Length<12||key.StartsWith("sk-admin-",StringComparison.OrdinalIgnoreCase)){description.Text="请填写 Tunnels 运行密钥，不要使用管理员密钥。";secret.Focus();return;}
         string prompt="即将向有权使用这条隧道的客户端开放"+(all?"下列本机磁盘":"以下文件夹")+"。\n\n"+
             String.Join("\n",paths.Values.Take(8))+(paths.Count>8?"\n另有 "+(paths.Count-8)+" 个位置，请先核对完整列表。":"")+
-            "\n\n"+(write.Checked?"读写普通文件、源码和扩展清单，允许覆盖和移入恢复区。\n跨盘复制、永久删除"+(all?"、桌面及应用操作":"")+"将单独在本机确认。":"仅读取普通文件。")+
-            "\n"+(renew.Checked?"窗口打开期间自动续期。":"最长 24 小时。")+"  隧道尾号 "+id.Substring(id.Length-6)+"\n\n请确认隧道只关联了可信工作区。现在连接吗？";
+            "\n\n"+(write.Checked?"【完全读写】允许编辑授权位置内的普通文件、源码和扩展清单，覆盖时保留旧版。\n跨盘复制、永久删除"+(all?"、桌面及应用操作":"")+"将单独在本机确认。":"【只读】本次不能修改文件。")+
+            "\n"+(reconnect.Checked?"断线时仅重连本次授权位置。":"断线后不重连。")+(renew.Checked?"窗口打开期间自动续期。":"最长 24 小时。")+"  隧道尾号 "+id.Substring(id.Length-6)+"\n\n请确认隧道只关联了可信工作区。现在连接吗？";
         if(MessageBox.Show(this,prompt,"确认本次共享",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
         try{
             if(remember.Checked)LocalOptions.Save(id,key);else LocalOptions.Forget();
-            connection=new Connection(paths,write.Checked,all,renew.Checked,
-                (a,b)=>Post(()=>{state.Text=a;description.Text=b;}),
+            string access=write.Checked?"读写":"只读";
+            connection=new Connection(paths,write.Checked,all,renew.Checked,reconnect.Checked,
+                (a,b)=>Post(()=>{state.Text=a=="已连接"?a+" · "+access:a;description.Text=b;}),
                 a=>Post(()=>latest.Text=DateTime.Now.ToString("HH:mm:ss")+"    "+a),
-                Request,end=>Post(()=>{connection=null;EnabledState(false);state.Text="未连接";description.Text=end;latest.Text="已关闭本次文件服务。";}));
+                Request,end=>Post(()=>{connection=null;EnabledState(false);state.Text="未连接";description.Text=end;latest.Text=DateTime.Now.ToString("HH:mm:ss")+"    已停止共享。更改权限后可重新连接。";}));
             EnabledState(true);state.Text="连接中";description.Text="正在启动已校验的官方隧道客户端。";
-            latest.Text=(write.Checked?"读写普通文件":"只读")+"    /    "+paths.Count+" 个位置    /    "+(renew.Checked?"自动续期":"24 小时");
+            latest.Text=(write.Checked?"完全读写":"只读")+"    /    "+paths.Count+" 个位置    /    "+(renew.Checked?"自动续期":"24 小时");
             connection.Start(id,key);secret.Clear();
             if(remember.Checked)secret.Text=key;
         }catch(InvalidOperationException){Stopped("请检查隧道信息，确认已填写运行密钥。");}

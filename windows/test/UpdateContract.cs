@@ -19,6 +19,15 @@ internal static class UpdateContract {
             throw new System.Net.WebException("offline");
         });
         if(!fallback.Channel.Contains("更新中心"))throw new Exception("feed fallback");
+        int tried=0;
+        var second=Release.Lookup(u=>{
+            if(u.StartsWith(Release.Pages)){
+                if(++tried==1)throw new System.Net.WebException("timeout",System.Net.WebExceptionStatus.Timeout);
+                return Release.Parse(Json.Parse(Json.Str(meta)));
+            }
+            throw new System.Net.WebException("offline");
+        });
+        if(tried!=2||second.Version!="4.10.0")throw new Exception("second lookup");
         int attempts=0;
         string alt=ready.WithBackup(u=>{attempts++;if(u==url)throw new System.Net.WebException("offline");return u;});
         if(attempts!=2||alt!=Release.Mirror+"v4.10.0/"+name)throw new Exception("download fallback");

@@ -297,6 +297,16 @@ struct ControlPanel:View {
     var connection: some View {
         VStack(alignment:.leading,spacing:13){
             Group{
+                HStack(spacing:12){
+                    Text("访问权限").font(.headline)
+                    Picker("访问权限",selection:Binding(get:{pc.write && !pc.backup},set:{pc.write=$0})){
+                        Text("只读").tag(false)
+                        Text("完全读写").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width:196)
+                    .help("完全读写（含源码和扩展清单）")
+                    Spacer()
+                    Toggle("自动续期",isOn:$pc.renew)
+                }.disabled(pc.backup)
                 HStack{
                     Text("连接线路").font(.headline)
                     Spacer()
@@ -327,10 +337,7 @@ struct ControlPanel:View {
                         Text(pc.write && !pc.backup && pc.roots[i]["locked"] as? Bool != true ? "读写" : "只读").foregroundStyle(.secondary)
                     }
                 }.frame(minHeight:70,maxHeight:108).listStyle(.bordered)
-                HStack(spacing:32){
-                    Toggle("完全读写（含源码和扩展清单）",isOn:$pc.write)
-                    Toggle("自动续期",isOn:$pc.renew)
-                }.disabled(pc.backup)
+
             }.disabled(pc.active || pc.selecting)
             Spacer(minLength:0)
             if pc.active && !pc.checking {

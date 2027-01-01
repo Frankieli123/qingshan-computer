@@ -79,7 +79,7 @@ final class FeedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
 }
 
 enum Feed {
-    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.3"
+    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.4"
     static let pages=URL(string:"https://frankieli123.github.io/qingshan-computer/latest.json")!
     static let mirror="https://raw.githubusercontent.com/"+ReleaseInfo.repo+"/updates/"
     static let sources=[("GitHub",ReleaseInfo.latest),("更新中心",pages),("备用清单",URL(string:mirror+"latest.json")!)]
@@ -156,11 +156,34 @@ enum Feed {
         }
         return (release,channel)
     }
+    static func temporary(_ reply:Response)->Bool {
+        guard case .failure(let error)=reply else{return false}
+        if let url=error as? URLError {
+            return [.networkConnectionLost,.timedOut,.cannotConnectToHost].contains(url.code)
+        }
+        if let issue=error as? UpgradeError, case .http(let status)=issue {
+            return [408,502,503,504].contains(status)
+        }
+        return false
+    }
     static func latest() async throws -> (ReleaseInfo,String) {
         async let first=query(sources[0].1)
         async let second=query(sources[1].1)
         async let third=query(sources[2].1)
-        return try await choose([first,second,third])
+        var replies=await [first,second,third]
+        if replies.allSatisfy({if case .failure = $0{return true};return false}) && replies.contains(where:temporary) {
+            try await Task.sleep(nanoseconds:600_000_000)
+            func again(_ previous:Response,_ index:Int) async ->Response {
+                if temporary(previous){return await query(sources[index].1)}
+                return previous
+            }
+            let old=replies
+            async let a=again(old[0],0)
+            async let b=again(old[1],1)
+            async let c=again(old[2],2)
+            replies=await [a,b,c]
+        }
+        return try choose(replies)
     }
     static func download(_ release:ReleaseInfo,using loader:(URL,Bool) async throws ->URL = fetch) async throws -> (URL,String) {
         guard try release.newer(than:current) else {throw UpgradeError.badSource}
@@ -212,7 +235,7 @@ enum Feed {
                 message=channel+" · 发现 \(info.version) 正式版 · "+ByteCountFormatter.string(fromByteCount:Int64(info.size),countStyle:.file)
                 if Self.shouldDownload(){await retrieve(info)}
             } catch {
-                item=nil;file=nil;message="版本查询失败。"+Feed.reason(error)+"。请打开更新中心核对。"
+                item=nil;file=nil;message="版本查询失败。"+Feed.reason(error)+"。可切换网络或从聊天取得离线安装包。"
             }
         }
     }

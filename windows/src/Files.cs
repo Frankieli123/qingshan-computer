@@ -202,6 +202,20 @@ internal sealed partial class Files : IDisposable {
             }
         }catch{throw new InvalidOperationException("所选位置不受支持、受保护或暂时不可访问。");}
     }
+    internal Dictionary<string,string> RootSnapshot(){return new Dictionary<string,string>(ids);}
+    internal bool SameRoots(Dictionary<string,string> snapshot){
+        if(snapshot.Count!=roots.Count)return false;
+        try{
+            using(var pin=new Pins()){
+                foreach(var pair in roots){
+                    string original;
+                    if(!snapshot.TryGetValue(pair.Key,out original)||original!=ids[pair.Key]||
+                       pin.Chain(Clean(pair.Value)).Id!=original)return false;
+                }
+            }
+            return true;
+        }catch{return false;}
+    }
     void Mutable(string p) {
         Require(write&&!roots.Values.Any(r=>Within(r,p))&&!p.Equals(Profile,CI)&&!ProtectedDir.IsMatch(Path.GetFileName(p)));
         if(Win)Require(!p.Equals(Path.Combine(Path.GetPathRoot(p),"Users"),CI));
