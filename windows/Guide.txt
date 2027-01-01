@@ -97,3 +97,9 @@
 https://developers.openai.com/api/docs/guides/secure-mcp-tunnels
 https://developers.openai.com/api/docs/guides/custom-mcp-server
 https://github.com/openai/tunnel-client/releases/tag/v0.0.23
+
+软件更新
+--------
+选择「软件更新」检查正式版本，或勾选启动时自动检查。读取 GitHub 公开发布信息
+不会发送本机密钥或目录。新版本可在本机下载并校验。停止共享后点击「退出并安装」，
+由 Windows 打开安装向导。网络或校验失败会保留当前安装。
