@@ -1,22 +1,22 @@
 {
-  "tag_name": "v4.5.3",
+  "tag_name": "v4.5.4",
   "draft": false,
   "prerelease": false,
-  "published_at": "2027-01-01T16:22:41Z",
+  "published_at": "2027-01-01T17:54:27Z",
   "assets": [
     {
-      "name": "Qingshan-Mac-4.5.3.pkg",
-      "size": 667437,
+      "name": "Qingshan-Mac-4.5.4.pkg",
+      "size": 685111,
       "state": "uploaded",
-      "digest": "sha256:a3781fc65020bcade11ae7483d622a1608108db6f3fd0dd7f54d2dc798e7f216",
-      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.5.3/Qingshan-Mac-4.5.3.pkg"
+      "digest": "sha256:b913d50ff5a9d8c9744aa1d7f6279a7f4113fe01686cf4028a86195e9dfe14d9",
+      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.5.4/Qingshan-Mac-4.5.4.pkg"
     },
     {
-      "name": "Qingshan-Windows-4.5.3-Setup.exe",
-      "size": 12374833,
+      "name": "Qingshan-Windows-4.5.4-Setup.exe",
+      "size": 12378655,
       "state": "uploaded",
-      "digest": "sha256:8dab44e7fe041478a8dc08b0a492e80b834fd514481273939c22582bcb1d29aa",
-      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.5.3/Qingshan-Windows-4.5.3-Setup.exe"
+      "digest": "sha256:307878d10673196800151afbc8729d5c8e5122c15a58ba4838b34962b87f3a64",
+      "browser_download_url": "https://github.com/Frankieli123/qingshan-computer/releases/download/v4.5.4/Qingshan-Windows-4.5.4-Setup.exe"
     }
   ]
 }

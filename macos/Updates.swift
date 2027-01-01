@@ -173,7 +173,7 @@ enum Feed {
         var replies=await [first,second,third]
         if replies.allSatisfy({if case .failure = $0{return true};return false}) && replies.contains(where:temporary) {
             try await Task.sleep(nanoseconds:600_000_000)
-            func again(_ previous:Response,_ index:Int) async ->Response {
+            @Sendable func again(_ previous:Response,_ index:Int) async ->Response {
                 if temporary(previous){return await query(sources[index].1)}
                 return previous
             }
