@@ -3,14 +3,21 @@ import AppKit
 import CryptoKit
 
 enum UpgradeError: LocalizedError {
-    case badSource, badFile, noVersion, missing, offline
+    case badSource, badFile, missing, conflict, http(Int), unavailable(String)
     var errorDescription: String? {
         switch self {
         case .badSource: return "正式版来源或版本信息不符合要求。"
         case .badFile: return "安装包大小或 SHA-256 校验失败，已停止。"
-        case .noVersion: return "暂时没有可用的正式版。"
+        case .http(let code):
+            switch code {
+            case 403:return "访问受限（HTTP 403）"
+            case 429:return "请求过多（HTTP 429），请稍后再试"
+            case 404:return "地址未找到（HTTP 404）"
+            default:return "HTTP \(code)"
+            }
         case .missing: return "找不到当前平台的完整安装包。"
-        case .offline: return "无法完成更新，请检查 GitHub 连接和系统权限。"
+        case .conflict: return "同一版本的校验信息不一致，已停止更新。"
+        case .unavailable(let message):return message
         }
     }
 }
@@ -72,45 +79,114 @@ final class FeedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
 }
 
 enum Feed {
-    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.0"
+    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.1"
+    static let pages=URL(string:"https://frankieli123.github.io/qingshan-computer/latest.json")!
+    static let mirror="https://raw.githubusercontent.com/"+ReleaseInfo.repo+"/updates/"
+    static let sources=[("GitHub",ReleaseInfo.latest),("更新中心",pages),("备用清单",URL(string:mirror+"latest.json")!)]
+    static func alternate(_ r:ReleaseInfo)->URL {
+        URL(string:mirror+"v"+r.version+"/"+r.name)!
+    }
+    static func reason(_ error:Error)->String {
+        if let e=error as? UpgradeError{return e.errorDescription ?? "版本信息无效"}
+        if let e=error as? URLError {
+            switch e.code {
+            case .timedOut: return "连接超时"
+            case .cannotFindHost,.dnsLookupFailed: return "无法解析域名"
+            case .notConnectedToInternet: return "设备离线"
+            case .cannotConnectToHost: return "无法连接服务器"
+            case .serverCertificateUntrusted,.secureConnectionFailed: return "安全连接失败"
+            default: return "网络错误（\(e.errorCode)）"
+            }
+        }
+        if error is CocoaError {return "本机临时文件读写失败"}
+        return "响应无法解析"
+    }
     static func fetch(_ url:URL,asset:Bool) async throws -> URL {
         let settings=URLSessionConfiguration.ephemeral
         settings.httpCookieStorage=nil
         settings.urlCredentialStorage=nil
-        settings.timeoutIntervalForResource=asset ? 150 : 20
-        let session=URLSession(configuration:settings,delegate:FeedDelegate(asset),delegateQueue:nil)
+        settings.urlCache=nil
+        settings.timeoutIntervalForRequest=asset ? 20 : 7
+        settings.timeoutIntervalForResource=asset ? 150 : 9
+        let session=URLSession(configuration:settings,delegate:FeedDelegate(asset && url.host=="github.com"),delegateQueue:nil)
         defer {session.finishTasksAndInvalidate()}
-        var request=URLRequest(url:url)
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData)
+        request.setValue("no-cache",forHTTPHeaderField:"Cache-Control")
         request.setValue("Qingshan-Updates/"+current,forHTTPHeaderField:"User-Agent")
-        request.setValue(asset ? "application/octet-stream" : "application/vnd.github+json",forHTTPHeaderField:"Accept")
+        request.setValue(asset ? "application/octet-stream" : url==ReleaseInfo.latest ? "application/vnd.github+json" : "*/*",forHTTPHeaderField:"Accept")
         let (file,res)=try await session.download(for:request)
         guard let http=res as? HTTPURLResponse,http.statusCode==200 else {
             try? FileManager.default.removeItem(at:file)
-            if (res as? HTTPURLResponse)?.statusCode==404 && !asset {throw UpgradeError.noVersion}
-            throw UpgradeError.offline
+            throw UpgradeError.http((res as? HTTPURLResponse)?.statusCode ?? 0)
         }
         return file
     }
-    static func latest() async throws -> ReleaseInfo {
-        let file=try await fetch(ReleaseInfo.latest,asset:false)
-        defer {try? FileManager.default.removeItem(at:file)}
-        guard (try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 1048577) <= 1048576 else {throw UpgradeError.badSource}
-        return try ReleaseInfo.parse(Data(contentsOf:file))
+    typealias Response=Result<ReleaseInfo,Error>
+    static func query(_ url:URL) async ->Response {
+        do {
+            let file=try await fetch(url,asset:false)
+            defer {try? FileManager.default.removeItem(at:file)}
+            guard (try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 1048577) <= 1048576 else {throw UpgradeError.badSource}
+            let info:ReleaseInfo
+            do {info=try ReleaseInfo.parse(Data(contentsOf:file))}
+            catch let e as UpgradeError {throw e}
+            catch {throw UpgradeError.badSource}
+            return .success(info)
+        }catch{return .failure(error)}
     }
-    static func download(_ release: ReleaseInfo) async throws -> URL {
-        let file=try await fetch(release.url,asset:true)
-        defer {try? FileManager.default.removeItem(at:file)}
-        try release.verify(file,current:current)
-        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-        let output=folder.appendingPathComponent(release.name)
-        try FileManager.default.moveItem(at:file,to:output)
-        return output
+    static func choose(_ replies:[Response]) throws -> (ReleaseInfo,String) {
+        var best:ReleaseInfo?
+        var channel=""
+        var failures=[String]()
+        var known=[String:ReleaseInfo]()
+        for ((label,_),result) in zip(sources,replies) {
+            switch result {
+            case .failure(let error):failures.append(label+" "+reason(error))
+            case .success(let info):
+                if let prior=known[info.version],(prior.sha != info.sha || prior.size != info.size) {
+                    throw UpgradeError.conflict
+                }
+                known[info.version]=info
+                if try info.newer(than:best?.version ?? "0.0.0") {best=info;channel=label}
+            }
+        }
+        guard let release=best else {throw UpgradeError.unavailable(failures.joined(separator:"；"))}
+        if channel != "GitHub" {
+            channel+="（"+(failures.first(where:{$0.hasPrefix("GitHub ")}) ?? "GitHub 版本较旧")+"）"
+        }
+        return (release,channel)
+    }
+    static func latest() async throws -> (ReleaseInfo,String) {
+        async let first=query(sources[0].1)
+        async let second=query(sources[1].1)
+        async let third=query(sources[2].1)
+        return try await choose([first,second,third])
+    }
+    static func download(_ release:ReleaseInfo,using loader:(URL,Bool) async throws ->URL = fetch) async throws -> (URL,String) {
+        guard try release.newer(than:current) else {throw UpgradeError.badSource}
+        var failures=[String]()
+        for (channel,url) in [("GitHub",release.url),("备用下载",alternate(release))] {
+            let file:URL
+            do {file=try await loader(url,true)}
+            catch {
+                if error is CancellationError || Task.isCancelled {throw CancellationError()}
+                failures.append(channel+" "+reason(error));continue
+            }
+            defer {try? FileManager.default.removeItem(at:file)}
+            try release.verify(file,current:current)
+            let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+            let output=folder.appendingPathComponent(release.name)
+            do {try FileManager.default.moveItem(at:file,to:output)}
+            catch {try? FileManager.default.removeItem(at:folder);throw error}
+            return (output,channel)
+        }
+        throw UpgradeError.unavailable(failures.joined(separator:"；"))
     }
 }
 
 @MainActor final class Updates: ObservableObject {
-    @Published var message="连接 GitHub 检查正式版，不发送隧道信息。"
+    @Published var message="通过 GitHub 与晴山更新中心查询正式版，不发送隧道信息。"
     @Published var item: ReleaseInfo?
     @Published var file: URL?
     @Published var busy=false
@@ -123,27 +199,30 @@ enum Feed {
         Task {
             defer {busy=false}
             do {
-                let info=try await Feed.latest()
+                let (info,channel)=try await Feed.latest()
                 guard try info.newer(than:Feed.current) else {
-                    item=nil;file=nil;message="当前版本已是最新。";return
+                    item=nil;file=nil
+                    message="本机 "+Feed.current+" · "+channel+" 显示 "+info.version+"。没有更高版本。"
+                    return
                 }
                 if let url=file,(try? info.verify(url,current:Feed.current)) != nil {
                     item=info;message="版本 \(info.version) 已校验，等待你确认安装。";return
                 }
                 file=nil;item=info
-                message="发现 \(info.version) 正式版 · "+ByteCountFormatter.string(fromByteCount:Int64(info.size),countStyle:.file)
+                message=channel+" · 发现 \(info.version) 正式版 · "+ByteCountFormatter.string(fromByteCount:Int64(info.size),countStyle:.file)
                 if Self.shouldDownload(){await retrieve(info)}
             } catch {
-                message=(error as? UpgradeError)?.errorDescription ?? "检查失败，请稍后重试。"
+                item=nil;file=nil;message="版本查询失败。"+Feed.reason(error)+"。请打开更新中心核对。"
             }
         }
     }
     private func retrieve(_ release:ReleaseInfo) async {
         message="正在下载并核对 SHA-256…"
         do {
-            file=try await Feed.download(release)
-            message="版本 \(release.version) 下载并校验完成，可在方便时安装。"
-        } catch {message=(error as? UpgradeError)?.errorDescription ?? "下载失败，当前安装未改变。"}
+            let (url,channel)=try await Feed.download(release)
+            file=url
+            message=channel+" · 版本 \(release.version) 已通过校验，可在方便时安装。"
+        } catch {message="下载未完成。"+Feed.reason(error)+"。当前安装未改变。"}
     }
     func download() {
         guard !busy,file==nil,let release=item else{return}

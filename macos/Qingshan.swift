@@ -403,7 +403,7 @@ struct ControlPanel:View {
             Text("自动下载不会中断共享。确认安装时会停止共享，并打开 macOS 安装器。安装包尚未通过 Apple 公证，系统可能提示无法验证开发者。").font(.callout).foregroundStyle(.secondary)
             Spacer()
             HStack{
-                Link("查看发布记录",destination:URL(string:ReleaseInfo.site+"/releases")!)
+                Link("更新中心",destination:Feed.pages.deletingLastPathComponent())
                 Spacer()
                 if updates.item != nil {
                     Button("重新检查"){updates.check()}.buttonStyle(.bordered)

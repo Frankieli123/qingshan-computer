@@ -46,35 +46,87 @@ internal sealed class Release {
         var current=new Uri(url);
         for(int i=0;i<4;i++){
             var r=(HttpWebRequest)WebRequest.Create(current);
-            r.AllowAutoRedirect=false;r.Timeout=20000;r.ReadWriteTimeout=30000;r.UseDefaultCredentials=false;
+            r.AllowAutoRedirect=false;r.Timeout=binary?20000:8500;r.ReadWriteTimeout=binary?30000:8500;
+            r.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+            r.UseDefaultCredentials=false;
             r.UserAgent="Qingshan-Updates/"+Protocol.Version;
-            r.Accept=binary?"application/octet-stream":"application/vnd.github+json";
+            r.Accept=binary?"application/octet-stream":url==Endpoint?"application/vnd.github+json":"*/*";
             var res=(HttpWebResponse)r.GetResponse();
             if(res.StatusCode==HttpStatusCode.OK)return res;
             using(res){
-                if(!binary||!new[]{301,302,303,307,308}.Contains((int)res.StatusCode))throw new InvalidDataException();
+                if(!binary||!url.StartsWith(Project+"/releases/download/",StringComparison.Ordinal)||!new[]{301,302,303,307,308}.Contains((int)res.StatusCode))throw new InvalidDataException();
                 current=new Uri(current,res.Headers["Location"]);
                 if(!ValidAsset(current))throw new InvalidDataException();
             }
         }
         throw new InvalidDataException();
     }
-    internal static Release Latest(){
-        try{
-            using(var res=Open(Endpoint,false))using(var s=res.GetResponseStream())using(var buf=new MemoryStream()){
-                var bytes=new byte[16384];int n;
-                while((n=s.Read(bytes,0,bytes.Length))>0){
-                    if(buf.Length+n>1024*1024)throw new InvalidDataException();
-                    buf.Write(bytes,0,n);
+    internal const string Pages="https://frankieli123.github.io/qingshan-computer/";
+    internal const string Mirror="https://raw.githubusercontent.com/"+Repo+"/updates/";
+    internal string Alternate {get{return Mirror+"v"+Version+"/"+Name;}}
+    internal string Channel="GitHub";
+    internal sealed class UpdateIssue:Exception {internal UpdateIssue(string reason):base(reason){}}
+    internal static string Reason(Exception e){
+        var web=e as WebException;
+        if(web!=null){
+            using(var reply=web.Response as HttpWebResponse){
+                if(reply!=null){
+                    int code=(int)reply.StatusCode;
+                    return (code==403?"访问受限 ":code==429?"请求过多 ":code==404?"地址不存在 ":"")+"HTTP "+code;
                 }
-                return Parse(Json.Parse(Encoding.UTF8.GetString(buf.ToArray())));
             }
-        }catch(WebException e){
-            using(var response=e.Response as HttpWebResponse){
-                if(response!=null&&response.StatusCode==HttpStatusCode.NotFound)return null;
-            }
-            throw;
+            if(web.Status==WebExceptionStatus.Timeout)return "连接超时";
+            if(web.Status==WebExceptionStatus.NameResolutionFailure)return "域名解析失败";
+            if(web.Status==WebExceptionStatus.TrustFailure)return "证书验证失败";
+            return "网络连接失败";
         }
+        if(e is UpdateIssue)return e.Message;
+        if(e is UnauthorizedAccessException)return "无法读写本机临时文件";
+        if(e is IOException)return "文件读写失败";
+        return "返回格式或校验信息无效";
+    }
+    static Release ReadSource(string url){
+        using(var res=Open(url,false))using(var s=res.GetResponseStream())using(var buf=new MemoryStream()){
+            var bytes=new byte[16384];int n;
+            while((n=s.Read(bytes,0,bytes.Length))>0){
+                if(buf.Length+n>1024*1024)throw new InvalidDataException();
+                buf.Write(bytes,0,n);
+            }
+            return Parse(Json.Parse(Encoding.UTF8.GetString(buf.ToArray())));
+        }
+    }
+    internal static Release Lookup(Func<string,Release> get){
+        string[] locations={Endpoint,Pages+"latest.json",Mirror+"latest.json"};
+        string[] labels={"GitHub","更新中心","备用清单"};
+        var found=new Release[locations.Length];
+        var errors=new string[locations.Length];
+        Parallel.For(0,locations.Length,i=>{
+            try{found[i]=get(locations[i]);}
+            catch(Exception e){errors[i]=labels[i]+" "+Reason(e);}
+        });
+        var known=new Dictionary<string,Release>();
+        Release best=null;
+        for(int i=0;i<locations.Length;i++){
+            var now=found[i];if(now==null)continue;
+            Release prior;
+            if(known.TryGetValue(now.Version,out prior)&&(prior.Digest!=now.Digest||prior.Bytes!=now.Bytes))
+                throw new UpdateIssue("同一版本的校验信息不一致，已停止更新。");
+            known[now.Version]=now;
+            if(best==null||new System.Version(now.Version)>new System.Version(best.Version)){
+                now.Channel=labels[i]+(i==0?"":"（"+(errors[0]??"GitHub 版本较旧")+"）");
+                best=now;
+            }
+        }
+        if(best==null)throw new UpdateIssue("查询失败。"+String.Join("；",errors));
+        return best;
+    }
+    internal static Release Latest(){return Lookup(ReadSource);}
+    internal string WithBackup(Func<string,string> receive){
+        string reason;
+        try{return receive(Url);}
+        catch(WebException e){reason=Reason(e);}
+        try{return receive(Alternate);}
+        catch(WebException e){throw new UpdateIssue("下载失败。GitHub "+reason+"；备用下载 "+Reason(e));}
     }
     internal void Verify(Stream stream){
         if(!Newer||stream.Length!=Bytes)throw new InvalidDataException();
@@ -97,11 +149,14 @@ internal sealed class Release {
     }
     internal string Download(Action<int> progress){
         if(!Newer)throw new InvalidDataException();
+        return WithBackup(address=>Receive(address,progress));
+    }
+    string Receive(string address,Action<int> progress){
         var dir=Path.Combine(Path.GetTempPath(),"QingshanUpdate-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var file=Path.Combine(dir,Name);
         try{
-            using(var res=Open(Url,true))using(var source=res.GetResponseStream())
+            using(var res=Open(address,true))using(var source=res.GetResponseStream())
             using(var target=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
                 if(res.ContentLength>0&&res.ContentLength!=Bytes)throw new InvalidDataException();
                 var data=new byte[65536];int n,last=-1;
@@ -113,7 +168,7 @@ internal sealed class Release {
                 target.Flush(true);Verify(target);
             }
             // Preserve Windows Internet zone and the system's application checks.
-            MarkInternet(file,Url);
+            MarkInternet(file,address);
             return file;
         }catch{try{File.Delete(file);Directory.Delete(dir);}catch{}throw;}
     }
@@ -145,7 +200,7 @@ internal sealed class UpdateCenter:Surface {
             }catch{auto.Checked=Automatic;detail.Text="无法保存检查偏好。";}
         };
         L("更新只在本机确认后启动。系统可能需要再次确认安装。",26,229,503,33,9,false,sub);
-        B("发布记录",26,282,112,42,()=>{try{Process.Start(new ProcessStartInfo(Release.Project+"/releases"){UseShellExecute=true});}catch{detail.Text="无法启动浏览器。";}});
+        B("更新中心",26,282,112,42,()=>{try{Process.Start(new ProcessStartInfo(Release.Pages){UseShellExecute=true});}catch{detail.Text="无法启动浏览器。";}});
         var close=B("关闭",260,282,96,42,()=>Close());
         action=B("检查更新",368,282,154,42,()=>Run(),teal,Color.White);
         CancelButton=close;StartPosition=FormStartPosition.CenterParent;
@@ -153,8 +208,8 @@ internal sealed class UpdateCenter:Surface {
         Finish();if(available!=null)ShowVersion();
     }
     void ShowVersion(){
-        current.Text=release.Newer?"可以升级到 "+release.Version:"当前版本已是最新";
-        detail.Text=release.Newer?String.Format("正式版  ·  {0:N1} MiB\n下载后将按 GitHub 记录核对大小与 SHA-256。",release.Bytes/1048576.0):"GitHub 最新正式版为 "+release.Version+"，不会降级。";
+        current.Text=release.Newer?"可以升级到 "+release.Version:"未发现更高版本";
+        detail.Text=release.Newer?String.Format(release.Channel+"  ·  {0:N1} MiB\n下载后将按 GitHub 记录核对大小与 SHA-256。",release.Bytes/1048576.0):release.Channel+" 显示 "+release.Version+"，不会降级。";
         if(package!=null){current.Text="更新已下载";detail.Text="点击安装会再次核对文件。";action.Text="退出并安装";return;}
         action.Text=release.Newer?"下载并校验":"重新检查";
     }
@@ -163,7 +218,7 @@ internal sealed class UpdateCenter:Surface {
         busy=true;action.Enabled=false;
         try{
             if(release==null||!release.Newer){
-                current.Text="正在检查更新…";detail.Text="正在读取 GitHub 正式版信息。";
+                current.Text="正在检查更新…";detail.Text="正在核对 GitHub 和更新中心的正式版信息。";
                 release=await Task.Run(()=>Release.Latest());
                 if(release==null){current.Text="暂未找到正式发布";detail.Text="稍后可再次检查，当前客户端不受影响。";return;}
                 ShowVersion();return;
@@ -183,8 +238,9 @@ internal sealed class UpdateCenter:Surface {
                 using(var p=Process.Start(new ProcessStartInfo(package){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(package)})){}
             }
             busy=false;DialogResult=DialogResult.OK;Close();
-        }catch{
-            current.Text="更新未完成";detail.Text="请检查网络、正式版文件及系统提示。未通过校验的文件不会安装。";
+        }catch(Exception e){
+            current.Text=release==null?"版本查询失败":package==null?"下载安装包失败":"安装器未启动";
+            detail.Text=(e is InvalidDataException?"大小或 SHA-256 校验失败，已停止。":Release.Reason(e))+" 可打开更新中心核对。";
             package=null;release=null;action.Text="重新检查";
         }finally{busy=false;if(!IsDisposed){action.Enabled=true;progress.Visible=false;}}
     }

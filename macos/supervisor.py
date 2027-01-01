@@ -1,4 +1,4 @@
-"""晴山 4.5.0. A single foreground session owned by the visible Mac app.
+"""晴山 4.5.1. A single foreground session owned by the visible Mac app.
 
 stdin: one JSON configuration line. The caller keeps its pipe open while
 sharing. EOF, any more input, or termination signals revoke access.
@@ -351,7 +351,7 @@ class LocalReader:
                         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         try:
             hello=self.request("initialize",dict(protocolVersion="2025-06-18",capabilities={},
-                               clientInfo={"name":"qingshan-local","version":"4.5.0"}))
+                               clientInfo={"name":"qingshan-local","version":"4.5.1"}))
             require(hello["protocolVersion"]=="2025-06-18")
             self.send({"jsonrpc":"2.0","method":"notifications/initialized"})
             tools=self.request("tools/list",{})

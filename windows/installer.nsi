@@ -1,4 +1,4 @@
-﻿; 晴山文件连接 Windows 4.5.0 • Unicode NSIS 3.10+
+﻿; 晴山文件连接 Windows 4.5.1 • Unicode NSIS 3.10+
 Unicode true
 RequestExecutionLevel user
 ManifestSupportedOS all
@@ -12,16 +12,16 @@ SetCompressorDictSize 8
 !include "x64.nsh"
 
 !define APP "晴山文件连接"
-!define VERSION "4.5.0"
+!define VERSION "4.5.1"
 !define ROOT "$LOCALAPPDATA\Programs\QingshanWindows"
 !define RECORD "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingshanWindows"
 Name "${APP} ${VERSION}"
 BrandingText "${APP}   ·   Windows   ${VERSION}"
-OutFile "dist\Qingshan-Windows-4.5.0-Setup.exe"
+OutFile "dist\Qingshan-Windows-4.5.1-Setup.exe"
 InstallDir "${ROOT}"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-VIProductVersion "4.5.0.0"
+VIProductVersion "4.5.1.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP} 安装程序"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"

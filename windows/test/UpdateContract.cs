@@ -14,6 +14,24 @@ internal static class UpdateContract {
         ready.Verify(new MemoryStream(new byte[]{97,98,99}));
         Reject(()=>ready.Verify(new MemoryStream(new byte[]{97,98,100})));
         Reject(()=>ready.Verify(new MemoryStream(new byte[]{97,98})));
+        var fallback=Release.Lookup(u=>{
+            if(u.StartsWith(Release.Pages))return Release.Parse(Json.Parse(Json.Str(meta)));
+            throw new System.Net.WebException("offline");
+        });
+        if(!fallback.Channel.Contains("更新中心"))throw new Exception("feed fallback");
+        int attempts=0;
+        string alt=ready.WithBackup(u=>{attempts++;if(u==url)throw new System.Net.WebException("offline");return u;});
+        if(attempts!=2||alt!=Release.Mirror+"v4.10.0/"+name)throw new Exception("download fallback");
+        attempts=0;
+        Reject(()=>ready.WithBackup(u=>{attempts++;throw new InvalidDataException();}));
+        if(attempts!=1)throw new Exception("retry after integrity error");
+        try{Release.Lookup(u=>{throw new System.Net.WebException("offline");});throw new Exception("offline not detected");}
+        catch(Release.UpdateIssue e){if(!e.Message.Contains("备用清单"))throw;}
+        try{
+            Release.Lookup(u=>{var v=Release.Parse(Json.Parse(Json.Str(meta)));if(u.StartsWith(Release.Pages))v.Bytes++;return v;});
+            throw new Exception("mismatching digests");
+        }catch(Release.UpdateIssue){}
+        Console.WriteLine("PASS Windows independent update lookup, fallback URL, offline handling and conflicting metadata");
         ready.Version="4.0.0";Reject(()=>ready.Verify(new MemoryStream(new byte[]{97,98,99})));
         meta["draft"]=true;Reject(()=>Release.Parse(meta));meta["draft"]=false;
         meta["prerelease"]=true;Reject(()=>Release.Parse(meta));meta["prerelease"]=false;
