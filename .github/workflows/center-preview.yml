@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: qingshan-${{ github.ref }}
+  group: qingshan-ui-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   mac:
@@ -54,6 +54,7 @@ jobs:
           & .\build\Test.exe dashboard
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: Windows-native-UI
           path: windows/build/*.png
@@ -92,6 +93,7 @@ jobs:
           cd windows
           xvfb-run -a -s "-screen 0 1440x960x24" mono build/Test.exe dashboard
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
           name: Windows-CJK-UI
           path: windows/build/*.png

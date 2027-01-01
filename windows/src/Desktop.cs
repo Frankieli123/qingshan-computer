@@ -235,7 +235,7 @@ internal sealed partial class Dashboard:Surface {
         }
         modeHint.Text=center?"通过已部署的晴山管理节点共享":"用此电脑专属的 OpenAI 隧道连接";
         RefreshBinding();
-
+        if(!center)primary.Text="连接 OpenAI";
         if(change!=0){latest.Text="关闭客户端即停止共享。";description.Text=paths.Count==0?"先添加一个共享文件夹。":"请核对已选位置和访问权限。";}
         Invalidate();
     }
