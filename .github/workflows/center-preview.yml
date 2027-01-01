@@ -50,6 +50,14 @@ jobs:
           python -IB ../tests/test_link.py --windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -IB ../tests/test_projects.py --windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\build\Test.exe dashboard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Windows-native-UI
+          path: windows/build/*.png
+          if-no-files-found: error
   pc:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -81,6 +89,13 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/office/bin:/usr/bin:$PATH"
           bash tests/verify.sh
+          cd windows
+          xvfb-run -a -s "-screen 0 1440x960x24" mono build/Test.exe dashboard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Windows-CJK-UI
+          path: windows/build/*.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Qingshan-Center-Windows-preview

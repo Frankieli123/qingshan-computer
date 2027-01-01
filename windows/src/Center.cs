@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Drawing;
 using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
@@ -41,33 +42,48 @@ internal sealed class CenterDialog:Surface {
     readonly Button confirm,forget,cancel;
     readonly bool hasRoots;
     bool binding,working;
+    protected override void OnPaintBackground(PaintEventArgs e) {
+        base.OnPaintBackground(e);
+        var g=e.Graphics;var save=g.Save();float ratio=ClientSize.Width/630f;
+        if(ratio<=0)return;
+        g.TranslateTransform(AutoScrollPosition.X,AutoScrollPosition.Y);
+        g.ScaleTransform(ratio,ratio);
+        g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        Pine.Landscape(g,630,96);
+        Pine.Box(g,25,260,580,88,Pine.Paper,9);
+        g.Restore(save);
+    }
     internal CenterDialog(Dictionary<string,string> roots,bool writable,bool retry,bool automatic)
-        :base("晴山管理中心 · Windows",610,488){
-        StartPosition=FormStartPosition.CenterParent;
+        :base("晴山管理中心 · Windows",630,532){
+        DoubleBuffered=true;StartPosition=FormStartPosition.CenterParent;
         hasRoots=roots.Count!=0;
-        L("晴山管理中心",24,15,548,35,16,true);
-        L("仅填写你信任的 HTTPS 管理地址。首次连接后由 Windows 加密保存绑定。",25,53,565,28,9,false,sub);
-        L("管理地址",25,94,110,30,10,true);
-        address=Put(new TextBox{AccessibleName="管理中心 HTTPS 地址",MaxLength=512},135,96,445,30);
-        L("一次性配对码",25,137,110,30,10,true);
-        code=Put(new TextBox{AccessibleName="一次性配对码",UseSystemPasswordChar=true,MaxLength=24},135,139,445,30);
-        L("本次共享   /   "+(writable?"可读写，覆盖保留备份，删除进入恢复区":"只读"),25,180,560,28,10,true,writable?rust:teal);
-        var list=Put(new ListBox{HorizontalScrollbar=true,IntegralHeight=false},25,214,555,86);
+        var title=L("连接管理中心",24,15,219,40,16,true,Color.White);
+        title.BackColor=Pine.Ink;
+        var tag=L("WINDOWS   /   设备绑定",26,55,195,24,9,false,Pine.Pale);
+        tag.BackColor=Pine.Ink;
+        L("管理地址",25,114,110,30,10,true);
+        address=Put(new TextBox{AccessibleName="管理中心 HTTPS 地址",MaxLength=512,BorderStyle=BorderStyle.FixedSingle},146,116,458,30);
+        L("一次性绑定码",25,157,118,30,10,true);
+        code=Put(new TextBox{AccessibleName="一次性绑定码",UseSystemPasswordChar=true,MaxLength=24,BorderStyle=BorderStyle.FixedSingle},146,159,458,30);
+        L("填写可信的 HTTPS 地址。绑定由当前 Windows 账户加密保存。",25,193,580,25,9,false,sub);
+        L("本次共享",25,225,111,30,11,true);
+        L(writable?"申请读写   ·   以管理页与本机共同允许的范围为准":"只读   ·   仅查看所选位置",146,225,458,30,9.4f,true,writable?rust:teal);
+        var list=Put(new ListBox{HorizontalScrollbar=true,IntegralHeight=false,BackColor=Pine.Paper,BorderStyle=BorderStyle.None,AccessibleName="核对共享目录"},36,269,555,68);
         foreach(var kv in roots)list.Items.Add(kv.Key+"    "+kv.Value);
-        L((retry?"断线后有限重试":"断线停止")+"    /    "+(automatic?"窗口打开期间自动续期":"最多 24 小时")+"    /    关闭程序后停止共享",25,305,560,28,9,false,sub);
-        note=L("",25,336,560,63,9.5f,false,sub);
-        forget=B("解除绑定",25,414,128,40,Forget,soft,rust);
-        cancel=B("取消",261,414,126,40,()=>Close());
-        confirm=B("绑定并共享",397,414,183,40,Connect,teal,System.Drawing.Color.White);
+        L((retry?"断线自动重连":"断线停止")+"    /    "+(automatic?"自动续期":"最多 24 小时")+"    /    关闭程序后停止共享",25,355,580,30,9,false,sub);
+        note=L("",25,390,580,54,9.5f,false,sub);
+        forget=B("解除绑定",25,464,128,42,Forget,Color.White,rust);
+        cancel=B("取消",280,464,115,42,()=>Close());
+        confirm=B("绑定并共享",410,464,194,42,Connect,teal,Color.White);
         CancelButton=cancel;AcceptButton=cancel;
         FormClosing+=(s,e)=>{if(working)e.Cancel=true;};
         LoadBinding();Finish();
     }
     void LoadBinding(){
         binding=CenterSlot.Exists;
-        address.ReadOnly=binding;code.Enabled=!binding;forget.Enabled=binding;confirm.Enabled=hasRoots;
+        address.ReadOnly=binding;code.Enabled=!binding;forget.Enabled=forget.Visible=binding;confirm.Enabled=hasRoots;
         confirm.Text=binding?"连接并共享":"绑定并共享";address.Clear();code.Clear();
-        note.Text=hasRoots?(binding?"绑定已保存。连接前请核对管理地址、授权范围和读写选项。":"请在管理中心创建 Windows 配对码，再核对上方的授权范围。"):"请先返回主窗口选择共享位置，再连接管理中心。";
+        note.Text=hasRoots?(binding?"绑定已保存。连接前请核对管理地址、授权范围和读写选项。":"请在管理中心创建 Windows 绑定码，再核对上方的授权范围。"):"请先返回主窗口选择共享位置，再连接管理中心。";
         if(binding)try{address.Text=CenterSlot.Load().Origin;}
         catch{confirm.Enabled=false;note.Text="无法读取当前绑定。请在原管理网页撤销，再解除本机绑定。";}
     }
@@ -77,7 +93,7 @@ internal sealed class CenterDialog:Surface {
             Origin=CenterSlot.Normalize(address.Text.Trim());
             PairCode=binding?null:code.Text.Trim().ToUpperInvariant();
             if(!binding&&!Regex.IsMatch(PairCode,@"\A[0-9A-F]{24}\z")){
-                note.Text="请填写管理中心签发的 24 位配对码。";return;
+                note.Text="请填写管理中心签发的 24 位绑定码。";return;
             }
         }catch{note.Text="请填写 HTTPS 地址，仅含主机和可选端口，不带路径、参数或账号。";return;}
         if(MessageBox.Show(this,"允许 "+Origin+" 访问本次选定的位置吗？请确认仅可信人员有权操作此管理中心。",
@@ -300,9 +316,9 @@ internal sealed partial class Connection {
                     }
                 }
             }
-        }catch(CenterDenied){message="管理中心拒绝授权，请核对绑定或配对码。";}
+        }catch(CenterDenied){message="管理中心拒绝授权，请核对绑定或绑定码。";}
         catch(CenterOffline){message="无法确认配对结果。请先在管理中心核对设备，再重试。";}
-        catch{message="管理中心连接失败，请核对 HTTPS 证书、配对码、授权位置及本机设置。";}
+        catch{message="管理中心连接失败，请核对 HTTPS 证书、绑定码、授权位置及本机设置。";}
         finally{
             active=false;currentService=null;
             if(token!=null)try{CenterWire.Post(origin,token,Json.Obj("op","pause"),3000);}catch{}

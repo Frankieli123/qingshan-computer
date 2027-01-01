@@ -77,6 +77,7 @@ internal static class Suite {
             return;
         }
         if(args.Length==0){LinkChecks();UpdateContract.Run();}
+        if(args.Length==1&&args[0]=="dashboard"){DashboardTests.Capture();return;}
         if(args.Length==1&&args[0]=="link-tests"){LinkChecks();UpdateContract.Run();AccessCheck();return;}
         if(args.Length==1&&args[0]=="public-feed"){
             var release=Release.Latest();
