@@ -1,0 +1,70 @@
+name: Build and verify
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qingshan-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: macos/dist/*.pkg
+          if-no-files-found: error
+  pc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mono-devel libgdiplus imagemagick nsis xvfb xauth fonts-wqy-zenhei p7zip-full python3-docx python3-openpyxl python3-xlsxwriter python3-pptx
+      - name: Test and build
+        run: |
+          export PATH=/usr/bin:$PATH
+          bash tests/verify.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: windows/dist/*-Setup.exe
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, pc]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Prepare draft for owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd release
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mac="Qingshan-Mac-${TAG#v}.pkg"
+          pc="Qingshan-Windows-${TAG#v}-Setup.exe"
+          test -f "$mac" && test -f "$pc"
+          sha256sum "$mac" "$pc" > SHA256SUMS.txt
+          gh release create "$TAG" -R "$REPO" --verify-tag --draft --generate-notes "$mac" "$pc" SHA256SUMS.txt

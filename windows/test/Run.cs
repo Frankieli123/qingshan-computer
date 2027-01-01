@@ -8,6 +8,7 @@ namespace Qingshan {
 internal static class Suite {
     static void Assert(bool yes,string why){if(!yes)throw new Exception(why);}
     [STAThread] public static void Main(string[] args){
+        if(args.Length==0)UpdateContract.Run();
         if(args.Length==2&&args[0]=="office"){
             string dir=Path.GetFullPath(args[1]);
             Assert(Path.GetFileName(dir).StartsWith("qsoffice-")&&Directory.GetParent(dir).FullName=="/tmp","test location");

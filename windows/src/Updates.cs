@@ -1,0 +1,192 @@
+// Local UI only. No MCP method accepts an update link, executable or version.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+
+namespace Qingshan {
+internal sealed class Release {
+    internal const string Repo="Frankieli123/qingshan-computer";
+    internal const string Project="https://github.com/"+Repo;
+    const string Endpoint="https://api.github.com/repos/"+Repo+"/releases/latest";
+    internal const int MaxFile=96*1024*1024;
+    internal string Version,Name,Url,Digest;
+    internal long Bytes;
+    internal bool Newer {get{return new System.Version(Version)>new System.Version(Protocol.Version);}}
+    internal static Release Parse(Map d){
+        if(!Object.Equals(Json.Get(d,"draft"),false)||!Object.Equals(Json.Get(d,"prerelease"),false))throw new InvalidDataException();
+        var tag=Json.Get(d,"tag_name") as string;
+        if(tag==null||!Regex.IsMatch(tag,@"\Av(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}\z"))throw new InvalidDataException();
+        var version=tag.Substring(1);
+        var name="Qingshan-Windows-"+version+"-Setup.exe";
+        var assets=Json.Get(d,"assets") as object[];
+        if(assets==null)throw new InvalidDataException();
+        var asset=assets.OfType<Map>().Single(t=>Object.Equals(Json.Get(t,"name"),name));
+        var url=Project+"/releases/download/"+tag+"/"+name;
+        var digest=Json.Get(asset,"digest") as string;
+        var size=Convert.ToInt64(Json.Get(asset,"size"));
+        if(!Object.Equals(Json.Get(asset,"state"),"uploaded")||!Object.Equals(Json.Get(asset,"browser_download_url"),url)
+            ||size<=0||size>MaxFile||digest==null||!Regex.IsMatch(digest,@"\Asha256:[a-f0-9]{64}\z"))throw new InvalidDataException();
+        return new Release{Version=version,Name=name,Url=url,Digest=digest.Substring(7),Bytes=size};
+    }
+    internal static bool ValidAsset(Uri u){
+        return u!=null&&u.IsAbsoluteUri&&u.Scheme=="https"&&u.IsDefaultPort&&u.UserInfo==""&&
+            (u.Host=="release-assets.githubusercontent.com"||u.Host=="objects.githubusercontent.com");
+    }
+    static HttpWebResponse Open(string url,bool binary){
+        var current=new Uri(url);
+        for(int i=0;i<4;i++){
+            var r=(HttpWebRequest)WebRequest.Create(current);
+            r.AllowAutoRedirect=false;r.Timeout=20000;r.ReadWriteTimeout=30000;r.UseDefaultCredentials=false;
+            r.UserAgent="Qingshan-Updates/"+Protocol.Version;
+            r.Accept=binary?"application/octet-stream":"application/vnd.github+json";
+            var res=(HttpWebResponse)r.GetResponse();
+            if(res.StatusCode==HttpStatusCode.OK)return res;
+            using(res){
+                if(!binary||!new[]{301,302,303,307,308}.Contains((int)res.StatusCode))throw new InvalidDataException();
+                current=new Uri(current,res.Headers["Location"]);
+                if(!ValidAsset(current))throw new InvalidDataException();
+            }
+        }
+        throw new InvalidDataException();
+    }
+    internal static Release Latest(){
+        try{
+            using(var res=Open(Endpoint,false))using(var s=res.GetResponseStream())using(var buf=new MemoryStream()){
+                var bytes=new byte[16384];int n;
+                while((n=s.Read(bytes,0,bytes.Length))>0){
+                    if(buf.Length+n>1024*1024)throw new InvalidDataException();
+                    buf.Write(bytes,0,n);
+                }
+                return Parse(Json.Parse(Encoding.UTF8.GetString(buf.ToArray())));
+            }
+        }catch(WebException e){
+            using(var response=e.Response as HttpWebResponse){
+                if(response!=null&&response.StatusCode==HttpStatusCode.NotFound)return null;
+            }
+            throw;
+        }
+    }
+    internal void Verify(Stream stream){
+        if(!Newer||stream.Length!=Bytes)throw new InvalidDataException();
+        stream.Position=0;
+        using(var sha=SHA256.Create()){
+            if(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant()!=Digest)throw new InvalidDataException();
+        }
+    }
+    internal string FileName;
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr sec,uint creation,uint flags,IntPtr template);
+    static void MarkInternet(string file,string url){
+        using(var handle=CreateFile(file+":Zone.Identifier",0x40000000,0,IntPtr.Zero,2,0,IntPtr.Zero)){
+            if(handle.IsInvalid)throw new IOException();
+            using(var stream=new FileStream(handle,FileAccess.Write)){
+                var data=Encoding.ASCII.GetBytes("[ZoneTransfer]\\r\\nZoneId=3\\r\\nHostUrl="+url+"\\r\\n");
+                stream.Write(data,0,data.Length);stream.Flush(true);
+            }
+        }
+    }
+    internal string Download(Action<int> progress){
+        if(!Newer)throw new InvalidDataException();
+        var dir=Path.Combine(Path.GetTempPath(),"QingshanUpdate-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var file=Path.Combine(dir,Name);
+        try{
+            using(var res=Open(Url,true))using(var source=res.GetResponseStream())
+            using(var target=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
+                if(res.ContentLength>0&&res.ContentLength!=Bytes)throw new InvalidDataException();
+                var data=new byte[65536];int n,last=-1;
+                while((n=source.Read(data,0,data.Length))>0){
+                    if(target.Position+n>Bytes)throw new InvalidDataException();
+                    target.Write(data,0,n);
+                    int pc=(int)(target.Position*100/Bytes);if(pc!=last){progress(pc);last=pc;}
+                }
+                target.Flush(true);Verify(target);
+            }
+            // Preserve Windows Internet zone and the system's application checks.
+            MarkInternet(file,Url);
+            return file;
+        }catch{try{File.Delete(file);Directory.Delete(dir);}catch{}throw;}
+    }
+}
+internal sealed class UpdateCenter:Surface {
+    readonly Label current,detail;
+    readonly Button action;
+    readonly ProgressBar progress;
+    readonly Func<bool> ready;
+    Release release;
+    internal Release Selected {get{return release;}}
+    string package {get{return release==null?null:release.FileName;}set{if(release!=null)release.FileName=value;}}
+    bool busy;
+    internal static string Preference {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingshanUpdates","check-on-start");}}
+    internal static bool Automatic {get{return File.Exists(Preference);}}
+    internal UpdateCenter(Func<bool> ready,Release available):base("晴山 · 软件更新",550,352){
+        this.ready=ready;release=available;
+        L("软件更新",26,20,290,34,17,true);
+        L("Windows    /    "+Protocol.Version,315,24,208,28,10,true,teal).TextAlign=ContentAlignment.MiddleRight;
+        Line(68,550);
+        current=L("检查 GitHub 正式版本",26,83,490,31,12,true);
+        detail=L("只查询公开发布信息。不会上传隧道配置或文件。",26,116,496,58,9.5f,false,sub);
+        progress=Put(new ProgressBar(),26,180,496,9);progress.Visible=false;
+        var auto=Put(new CheckBox{Text="每次启动时自动检查更新",Checked=Automatic},26,196,485,33);
+        auto.Click+=(s,e)=>{
+            try{
+                if(auto.Checked){Directory.CreateDirectory(Path.GetDirectoryName(Preference));File.WriteAllText(Preference,"1");}
+                else File.Delete(Preference);
+            }catch{auto.Checked=Automatic;detail.Text="无法保存检查偏好。";}
+        };
+        L("更新只在本机确认后启动。系统可能需要再次确认安装。",26,229,503,33,9,false,sub);
+        B("发布记录",26,282,112,42,()=>{try{Process.Start(new ProcessStartInfo(Release.Project+"/releases"){UseShellExecute=true});}catch{detail.Text="无法启动浏览器。";}});
+        var close=B("关闭",260,282,96,42,()=>Close());
+        action=B("检查更新",368,282,154,42,()=>Run(),teal,Color.White);
+        CancelButton=close;StartPosition=FormStartPosition.CenterParent;
+        FormClosing+=(s,e)=>{if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
+        Finish();if(available!=null)ShowVersion();
+    }
+    void ShowVersion(){
+        current.Text=release.Newer?"可以升级到 "+release.Version:"当前版本已是最新";
+        detail.Text=release.Newer?String.Format("正式版  ·  {0:N1} MiB\n下载后将按 GitHub 记录核对大小与 SHA-256。",release.Bytes/1048576.0):"GitHub 最新正式版为 "+release.Version+"，不会降级。";
+        if(package!=null){current.Text="更新已下载";detail.Text="点击安装会再次核对文件。";action.Text="退出并安装";return;}
+        action.Text=release.Newer?"下载并校验":"重新检查";
+    }
+    async void Run(){
+        if(busy)return;
+        busy=true;action.Enabled=false;
+        try{
+            if(release==null||!release.Newer){
+                current.Text="正在检查更新…";detail.Text="正在读取 GitHub 正式版信息。";
+                release=await Task.Run(()=>Release.Latest());
+                if(release==null){current.Text="暂未找到正式发布";detail.Text="稍后可再次检查，当前客户端不受影响。";return;}
+                ShowVersion();return;
+            }
+            if(package==null){
+                current.Text="正在下载 "+release.Version;progress.Visible=true;
+                var meter=new Progress<int>(p=>{if(!IsDisposed)progress.Value=p;});
+                package=await Task.Run(()=>release.Download(p=>((IProgress<int>)meter).Report(p)));
+                current.Text="更新已下载，校验通过";detail.Text="请先停止共享并保存工作，然后选择安装。";
+                action.Text="退出并安装";return;
+            }
+            if(!ready()){detail.Text="请先关闭此页，停止共享和自检后再打开更新页。";return;}
+            if(MessageBox.Show(this,"将退出晴山并启动 "+release.Version+" 安装向导。此版本没有发布者签名。是否继续？","安装更新",
+                MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+            using(var source=new FileStream(package,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                release.Verify(source);
+                using(var p=Process.Start(new ProcessStartInfo(package){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(package)})){}
+            }
+            busy=false;DialogResult=DialogResult.OK;Close();
+        }catch{
+            current.Text="更新未完成";detail.Text="请检查网络、正式版文件及系统提示。未通过校验的文件不会安装。";
+            package=null;release=null;action.Text="重新检查";
+        }finally{busy=false;if(!IsDisposed){action.Enabled=true;progress.Visible=false;}}
+    }
+}
+}

@@ -133,11 +133,35 @@ internal sealed class Dashboard:Surface {
     Connection connection;
     bool all,checking;
     int next=1;
+    Release available;
+    bool showingUpdates;
+    async void AutoCheck(){
+        if(!UpdateCenter.Automatic||Environment.OSVersion.Platform!=PlatformID.Win32NT)return;
+        try{
+            var found=await System.Threading.Tasks.Task.Run(()=>Release.Latest());
+            if(!IsDisposed&&found!=null&&found.Newer&&!showingUpdates){
+                available=found;updateButton.Text="更新 "+found.Version;
+            }
+        }catch{} // Network trouble should never stop sharing.
+    }
+    readonly Button updateButton;
+    void Updates(){
+        if(showingUpdates)return;
+        showingUpdates=true;
+        try{
+            using(var page=new UpdateCenter(()=>connection==null&&!checking,available)){
+                if(page.ShowDialog(this)==DialogResult.OK)Close();
+                available=page.Selected;
+                updateButton.Text=available!=null&&available.Newer?"更新 "+available.Version:"软件更新";
+            }
+        }finally{showingUpdates=false;}
+    }
     internal Dashboard():base("晴山文件连接 4.4.0  ·  Windows",W,638){
         var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("Mark.png");
         if(image!=null)Put(new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},26,20,48,48);
         L("晴山文件连接",88,13,320,34,15,true);
         L("WINDOWS    /    4.4.0",90,45,302,21,8.5f,true,sub);
+        updateButton=B("软件更新",382,25,128,32,Updates,Color.White,teal);
         state=L("未连接",522,25,155,32,10,true,teal);state.TextAlign=ContentAlignment.MiddleCenter;state.BackColor=soft;
         Line(85,W);
         L("01    OpenAI 隧道",26,97,245,32,11,true);
@@ -173,7 +197,7 @@ internal sealed class Dashboard:Surface {
         endTask=B("取消复制",341,579,129,40,()=>CopyCommand("cancel"),Color.White,rust);
         UpdateTransfer(null);
         monitor.Tick+=(s,e)=>UpdateTransfer(connection==null?null:connection.CurrentCopy());
-        Shown+=(s,e)=>monitor.Start();
+        Shown+=(s,e)=>{monitor.Start();AutoCheck();};
         FormClosed+=(s,e)=>monitor.Dispose();
         edits.AddRange(new Control[]{tunnel,secret,remember,forget,choose,drives,clear,listed,write,renew,test});
         FormClosing+=(s,e)=>{if(connection!=null)connection.Stop();};

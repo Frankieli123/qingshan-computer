@@ -79,6 +79,13 @@ Var UiLock
   StrCpy $INSTDIR "${ROOT}"
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\QingshanWindowsUI33") p.r1 ?e'
   Pop $0
+  ${If} $0 == 183
+    ; Allow an explicitly approved update to finish closing the old app.
+    System::Call 'kernel32::CloseHandle(p r1)'
+    Sleep 1800
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\QingshanWindowsUI33") p.r1 ?e'
+    Pop $0
+  ${EndIf}
   ${If} $1 == 0
   ${OrIf} $0 == 183
     MessageBox MB_OK|MB_ICONSTOP "请先退出正在运行的晴山文件连接或其他晴山安装窗口，然后重试。" /SD IDOK
