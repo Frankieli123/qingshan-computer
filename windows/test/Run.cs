@@ -8,7 +8,7 @@ namespace Qingshan {
 internal static class Suite {
     static void Assert(bool yes,string why){if(!yes)throw new Exception(why);}
     [STAThread] public static void Main(string[] args){
-        if(args.Length==0)UpdateContract.Run();
+        if(args.Length==0){UpdateContract.Run();ResourceQueries.Run();}
         if(args.Length==2&&args[0]=="office"){
             string dir=Path.GetFullPath(args[1]);
             Assert(Path.GetFileName(dir).StartsWith("qsoffice-")&&Directory.GetParent(dir).FullName=="/tmp","test location");
@@ -29,7 +29,30 @@ internal static class Suite {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             using(var app=new Dashboard()){
                 app.Show();Application.DoEvents();
-                Assert(app.Text.StartsWith("晴山文件连接 4.5.0"),"name and version");
+                Assert(app.Text.StartsWith("晴山客户端 · 预览版 "+Protocol.Version),"name and version");
+                var mode=app.Controls.OfType<RadioButton>().Single(b=>b.Text=="云与 SSH");
+                var fileMode=app.Controls.OfType<RadioButton>().Single(b=>b.Text=="文件与桌面");
+                var choose=app.Controls.OfType<Button>().Single(b=>b.Text=="选择文件夹");
+                var add=app.Controls.OfType<Button>().Single(b=>b.Text=="添加资源");
+                Assert(fileMode.Checked&&choose.Visible&&!mode.Checked&&!add.Visible,"default scope");
+                mode.Checked=true;
+                Assert(!choose.Visible&&add.Visible&&!app.Controls.OfType<CheckBox>().Any(b=>b.Visible&&b.Text.Contains("读写")),"resource scope");
+                app.Controls.OfType<Button>().Single(b=>b.Text=="连接 OpenAI").PerformClick();
+                Assert(app.Controls.OfType<Label>().Any(l=>l.Visible&&l.Text.Contains("至少一项")),"no empty resource scope");
+                using(var editor=new ResourceEditor(null,new ResourceRow[0])){
+                    editor.Shown+=(s,e)=>editor.BeginInvoke(new Action(()=>{
+                        editor.Controls.OfType<ComboBox>().Single().SelectedIndex=2;
+                        var boxes=editor.Controls.OfType<TextBox>().ToArray();
+                        Assert(boxes.Count(t=>t.Enabled)==2,"SSH has no cloud fields");
+                        boxes.Single(t=>t.AccessibleName=="显示名称").Text="只读测试";
+                        boxes.Single(t=>t.AccessibleName.Contains("SSH")).Text="my-alias";
+                        editor.Controls.OfType<Button>().Single(b=>b.Text=="加入列表").PerformClick();
+                        if(editor.Selection==null)editor.Close();
+                    }));
+                    Assert(editor.ShowDialog(app)==DialogResult.OK&&editor.Selection.Spec=="ssh|只读测试|my-alias","SSH reference form");
+                }
+                fileMode.Checked=true;
+                Assert(choose.Visible&&!add.Visible&&!mode.Checked,"back to file scope");
                 app.UpdateTransfer(Json.Obj("job_id",new string('3',32),"pause_requested",true,"total_bytes",10485760,"total_files",4,"processed_files",2,"percent",53,"phase","verifying"));
                 Assert(app.Controls.OfType<ProgressBar>().Single().Visible&&app.Controls.OfType<ProgressBar>().Single().Value==53,"live progress");
                 Assert(app.Controls.OfType<Button>().Count(b=>b.Visible&&(b.Text=="继续"||b.Text=="取消复制"))==2,"progress actions");

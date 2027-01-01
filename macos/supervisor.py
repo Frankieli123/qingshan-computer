@@ -1,4 +1,4 @@
-"""晴山 4.5.0. A single foreground session owned by the visible Mac app.
+"""晴山 5.0.0. A single foreground session owned by the visible Mac app.
 
 stdin: one JSON configuration line. The caller keeps its pipe open while
 sharing. EOF, any more input, or termination signals revoke access.
@@ -29,12 +29,13 @@ HERE = Path(__file__).resolve().parent
 PYTHONS = ("/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3")
 CLIENTS = ("/opt/homebrew/bin/tunnel-client", "/usr/local/bin/tunnel-client")
 BASIC = {"PATH": "/usr/bin:/bin"}
-def tool_catalog():
+def reader_module():
     spec=importlib.util.spec_from_file_location("qs_catalog",HERE/"reader.py")
     mod=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.TITLES
-TOOLS = tool_catalog()
+    return mod
+READER = reader_module()
+TOOLS = READER.TITLES
 MAX_ROOTS = 128
 MAX_BACKUP_ROOTS = 8
 MAX_CONFIG = 900 * 1024
@@ -154,7 +155,27 @@ class Session:
         self.renew=not self.check_only and not self.backup and cfg.get("renew",False)
         self.roots=[]
         raw=cfg.get("roots")
-        require(isinstance(raw,list) and raw,"请至少选择一个授权位置。")
+        rows=cfg.get("resources",[])
+        require(isinstance(raw,list) and isinstance(rows,list) and bool(raw)!=bool(rows),
+                "请选择本次授权的文件夹或云与 SSH 资源，两种模式不能同时开启。")
+        self.resources=[]
+        self.titles=TOOLS
+        if rows:
+            require(not (self.backup or self.write_test or self.all_mac or cfg.get("renew",False)),
+                    "资源模式只支持官方通道，不支持文件授权、验证写入和自动续期。")
+            try:
+                cloud=READER.resource_module()
+                valid=cloud.validate(rows)
+                require(valid and len(valid)==len(rows))
+                self.titles={t["name"]:READER.RESOURCE_TITLES[t["name"]] for t in cloud.tools(valid)}
+                require("center-list" in self.titles)
+                # Keep the original local references only. The isolated reader
+                # validates the same snapshot when each new lease starts.
+                self.resources=[dict(row) for row in rows]
+            except ValueError:
+                raise Notice("资源配置无效。请核对资源类型、名称、配置别名、地域和实例 ID。") from None
+            except (READER.Refused,OSError,ImportError,KeyError):
+                raise Notice("资源组件不可用，请检查应用是否完整。") from None
         if self.backup:
             require(len(raw)<=MAX_BACKUP_ROOTS,
                     "自有备用最多允许 8 个位置。请减少所选位置，或切换到 OpenAI 官方隧道。")
@@ -190,8 +211,10 @@ class Session:
         self.initial=snapshot(self.selected)
         merged=self.initial[1]
         self.roots=[r for r in self.selected if (r["dev"],r["ino"]) not in merged]
-        require(self.roots,ROOT_ERROR)
+        require(self.roots or self.resources,ROOT_ERROR)
         self.note=("已将 %d 个同盘读写子目录合并至上级。" % len(merged)) if merged else ""
+        if self.resources:
+            self.note="已选 %d 项只读资源，未共享本机文件和桌面。"%len(self.resources)
         readonly=sum(1 for r in self.roots if r.get("locked"))
         if readonly and not self.backup:
             self.note+="其中 %d 个位置受磁盘权限限制，仅可读取。" % readonly
@@ -258,12 +281,15 @@ class Lease:
         self.reader=[session.python,"-I","-B","-X","utf8",str(folder/"reader.py"),str(folder)]
         require(all(re.fullmatch(r"[-a-zA-Z0-9_./]+",word) for word in self.reader))
         require(stat.S_IMODE(folder.stat().st_mode)==0o700)
-        for part in ("reader.py","office.py"):
+        for part in ("reader.py","cloud_tools.py" if session.resources else "office.py"):
             shutil.copyfile(HERE/part,folder/part)
+            (folder/part).chmod(0o600)
         session.inspect()
         data=dict(owner=os.getpid(),until=session.until,renew=session.renew,
                   session_id=os.urandom(16).hex(),route="backup" if session.backup else "selfcheck" if session.check_only else "official",
                   all_mac=session.all_mac,roots=session.roots)
+        if session.resources:
+            data["resources"]=session.resources
         payload=json.dumps(data,ensure_ascii=False,separators=(",",":")).encode("utf-8")
         require(len(payload)<=MAX_CONFIG,"授权设置超过 900 KiB，请缩短路径并重新选择。")
         (folder/"folders.json").write_bytes(payload)
@@ -351,11 +377,24 @@ class LocalReader:
                         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         try:
             hello=self.request("initialize",dict(protocolVersion="2025-06-18",capabilities={},
-                               clientInfo={"name":"qingshan-local","version":"4.5.0"}))
+                               clientInfo={"name":"qingshan-local","version":"5.0.0"}))
             require(hello["protocolVersion"]=="2025-06-18")
             self.send({"jsonrpc":"2.0","method":"notifications/initialized"})
             tools=self.request("tools/list",{})
-            require(set(t["name"] for t in tools["tools"])==set(TOOLS))
+            session=self.scope.session
+            require(set(t["name"] for t in tools["tools"])==set(session.titles))
+            if session.resources:
+                require(all(t["annotations"].get("readOnlyHint") is True for t in tools["tools"]))
+                # An offline check validates the local allowlist and protocol.
+                # It never runs a provider CLI, even before an official launch.
+                response=self.request("tools/call",dict(name="center-list",arguments={}))
+                require(response["isError"] is False)
+                result=json.loads(response["content"][0]["text"])
+                expected=sorted((r["type"],r["label"]) for r in session.resources)
+                require(result["ok"] is True
+                        and sorted((r["type"],r["label"]) for r in result["resources"])==expected
+                        and all(set(r)=={"type","label","id"} for r in result["resources"]))
+                return self
             st=self.call("mac_status",{})
             expected=[{"name":r["name"],"writable":r["writable"]} for r in self.scope.session.roots]
             locations=[dict(name=r["name"],writable=r["writable"],locked=r.get("locked",False),
@@ -370,6 +409,8 @@ class LocalReader:
         except Exception:
             terminate(self.proc)
             self.scope.session.check()
+            if self.scope.session.resources:
+                raise Notice("资源自检未通过，请核对资源清单和客户端完整性。") from None
             raise Notice("文件服务自检未通过。请检查 Mac 文件夹权限，并改选普通目录。") from None
     def send(self,msg):
         self.proc.stdin.write(json.dumps(msg).encode()+b"\n")
@@ -668,8 +709,8 @@ def official_attempt(session):
                     if stamp!=recent:
                         with action.open("rb") as f:
                             name=f.read(32).decode("ascii")
-                        if name in TOOLS:
-                            emit("activity","已收到请求 · "+TOOLS[name])
+                        if name in session.titles:
+                            emit("activity","已收到请求 · "+session.titles[name])
                             recent=stamp
                 except (OSError,ValueError):
                     pass
@@ -713,7 +754,7 @@ def backup_module():
     return mod
 
 def hangzhou(session):
-    require(session.backup and not session.renew and not any(r["writable"] for r in session.roots))
+    require(session.backup and not session.resources and not session.renew and not any(r["writable"] for r in session.roots))
     mod=backup_module()
     mod._HOST=session.backup_host
     emit("starting","正在申请自有只读备用，最长 24 小时。")
@@ -771,6 +812,9 @@ def run(python,cfg):
         else:
             preflight(session)
             if session.check_only:
+                if session.resources:
+                    emit("checked","资源清单和本机接口自检通过。未连接云账号或 SSH 主机。"+session.note)
+                    return
                 if sys.platform=="darwin":
                     try:
                         checked=management_module().check_dialog()

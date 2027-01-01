@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "$(uname -s)" = Darwin
-version=4.5.0
-name="晴山文件连接.app"
+version=5.0.0
+name="晴山客户端预览版.app"
 target="dist/Qingshan-Mac-$version.pkg"
 mkdir -p dist
 work=$(mktemp -d)
@@ -38,7 +38,7 @@ codesign -s - --force --timestamp=none "$work/root/Applications/$name"
 codesign --verify --strict --verbose=2 "$work/root/Applications/$name"
 pkgbuild --analyze --root "$work/root" "$work/parts.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' -c 'Set :0:BundleOverwriteAction upgrade' "$work/parts.plist"
-pkgbuild --root "$work/root" --component-plist "$work/parts.plist" --identifier cc.slee.qingshan.mac311.pkg \
+pkgbuild --root "$work/root" --component-plist "$work/parts.plist" --identifier cc.slee.qingshan.client.preview5.pkg \
   --version "$version" --install-location / --ownership recommended "$work/Qingshan.pkg"
 productbuild --distribution Distribution.xml --package-path "$work" "$target"
 pkgutil --expand-full "$target" "$work/expanded"

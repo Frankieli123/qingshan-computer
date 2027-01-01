@@ -93,7 +93,7 @@ internal sealed class Connection {
         }
     }
     internal static string PrivateDir {
-        get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Qingshan","Settings");}
+        get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QingshanPreview5","Settings");}
     }
     internal static string ClientPath(string arch){
         if(arch!="amd64"&&arch!="arm64")throw new InvalidOperationException("此处理器不受支持。");
@@ -109,6 +109,7 @@ internal sealed class Connection {
         }catch{f.Dispose();throw;}
     }
     readonly Dictionary<string,string> roots;
+    readonly ResourceSet resources;
     readonly bool write,full,automatic;
     readonly Action<string,string> report;
     readonly Action<string> log;
@@ -118,7 +119,9 @@ internal sealed class Connection {
     volatile bool revoked,linked,pipeEnded,seen,confirmed;
     volatile string problem;
     readonly Stopwatch lease=Stopwatch.StartNew();
-    public Connection(Dictionary<string,string> locations,bool writable,bool all,bool renew,Action<string,string> status,Action<string> activity,Func<string,Map,Func<bool>,string> review,Action<string> finish){
+    public Connection(Dictionary<string,string> locations,bool writable,bool all,bool renew,Action<string,string> status,Action<string> activity,Func<string,Map,Func<bool>,string> review,Action<string> finish,ResourceSet selected=null){
+        Protocol.CheckScope(locations,writable,all,renew,selected);
+        resources=selected;
         roots=new Dictionary<string,string>(locations);
         write=writable;full=all;automatic=renew;report=status;log=activity;ask=review;done=finish;
     }
@@ -196,7 +199,7 @@ internal sealed class Connection {
             Directory.CreateDirectory(PrivateDir);
             // Discovery can run before the first poll. File actions need observed
             // control-plane health, not just a listening process.
-            service=new Protocol(roots,write,full,automatic,()=>Live()&&problem==null&&confirmed,ask,log);
+            service=new Protocol(roots,write,full,automatic,()=>Live()&&problem==null&&confirmed,ask,log,resources);
             currentService=service;
             var access=new PipeSecurity();
             access.SetAccessRuleProtection(true,false);
@@ -219,7 +222,7 @@ internal sealed class Connection {
                 if(!Live()||child.HasExited||problem!=null)break;
                 if(linked&&Probe(health)) {
                     confirmed=true;
-                    if(!ready){ready=true;report("已连接","OpenAI 已响应，正在共享所选位置。");}
+                    if(!ready){ready=true;report("已连接",resources==null?"OpenAI 已响应，正在共享所选位置。":"已连接 OpenAI，仅开放所选资源的状态查询。");}
                 }else if(ready){
                     confirmed=false;message="连接中断，共享已停止。请核对网络后重新连接。";break;
                 }else if(waiting.Elapsed.TotalSeconds>100){message="未确认 OpenAI 已连接，请检查网络和 Tunnel ID。";break;}

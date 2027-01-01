@@ -50,7 +50,7 @@ on run argv
     set dismissTitle to "取消"
     try
         activate
-        set qsReply to display dialog bodyText with title "晴山文件连接 · 请核对本机操作" buttons {dismissTitle, actionTitle} default button dismissTitle cancel button dismissTitle with icon caution giving up after 120
+        set qsReply to display dialog bodyText with title "晴山客户端预览版 · 请核对本机操作" buttons {dismissTitle, actionTitle} default button dismissTitle cancel button dismissTitle with icon caution giving up after 120
         if (gave up of qsReply) then return "TIMEOUT"
         if (button returned of qsReply) is actionTitle then return "CONFIRMED"
         return "CANCELLED"

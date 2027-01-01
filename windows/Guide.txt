@@ -1,15 +1,25 @@
-晴山文件连接 4.5.0  ·  Windows 使用说明
+晴山客户端预览版 5.0.0  ·  Windows 使用说明
 ====================================
 
 适用 Windows 10 / 11 x64 或 ARM64，需 .NET Framework 4.7.2 及以上。
-安装包中已有 OpenAI 官方隧道客户端 0.0.23。无需另装 Python、终端工具或后台服务。
+安装包中已有 OpenAI 官方隧道客户端 0.0.23。文件模式无需另装 Python 或后台服务。
 本版本未使用 Windows 代码签名证书。如果系统策略阻止运行，请勿关闭安全防护。
 
-第一次使用
-----------
+云与 SSH
+--------
+选「云与 SSH」，点「添加资源」。无需授权任何本机文件夹。使用已在本机配好的
+aliyun 或 tccli 配置名、云地域及对应 ECS 或 CVM 实例 ID，或已信任的 OpenSSH 别名。
+请勿输入密码或私钥。云 CLI 的 exe 可安装在 Program Files 下的 QingshanCLI 目录。
+SSH 需系统 OpenSSH 和免交互登录。仅支持查状态或 uptime。本机自检不会访问外网。
+填写隧道信息后连接，在网页版刷新工具，先用 center-list 核对资源，再查询状态。
+此模式最多 32 项，最长 24 小时。退出程序后清空清单，切换模式需断开重连。
+预览版单独安装，不接收正式版更新。
 
-1. 双击安装，完成后从桌面或开始菜单打开「晴山文件连接」。
-   也可按 Win + R，粘贴 %LOCALAPPDATA%\Programs\QingshanWindows 再回车。
+首次使用文件与桌面
+------------------
+
+1. 双击安装，完成后从桌面或开始菜单打开「晴山客户端预览版」。
+   也可按 Win + R，粘贴 %LOCALAPPDATA%\Programs\QingshanWindowsPreview5 再回车。
 2. 点「本机自检」。会在个人主目录新建临时样本，读写后清除。若已选择目录，
    还会尝试列出所选位置。自检不联网，不能证明每个文件都有写权限。
 3. 点「新建隧道」，在 OpenAI 平台新建一条名为「晴山 Windows」的独立隧道，
@@ -57,7 +67,7 @@
 ------------
 
 • 连接后可说“先核对电脑和权限，列出下载目录最新的三份 PDF”。如仍看到旧工具，
-  请刷新 Windows 插件的工具列表，在新对话中检查 device_context 和 4.5.0。
+  请刷新 Windows 插件的工具列表，在新对话中检查 device_context 和 5.0.0。
 • 跨盘复制可选择整个普通资料目录，或每批最多 20 个普通文件。请在本机核对源和目标。内容回读校验，
   原件保留，不迁移附加属性。可在对话中要求暂停、继续或取消。已完成的副本保留。
 • 可直接在对话中请求预览 Word、Excel、PowerPoint 的普通 DOCX、XLSX、PPTX 文件。
@@ -97,9 +107,3 @@
 https://developers.openai.com/api/docs/guides/secure-mcp-tunnels
 https://developers.openai.com/api/docs/guides/custom-mcp-server
 https://github.com/openai/tunnel-client/releases/tag/v0.0.23
-
-软件更新
---------
-选择「软件更新」检查正式版本，或勾选启动时自动检查。读取 GitHub 公开发布信息
-不会发送本机密钥或目录。新版本可在本机下载并校验。停止共享后点击「退出并安装」，
-由 Windows 打开安装向导。网络或校验失败会保留当前安装。

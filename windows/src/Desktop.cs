@@ -12,12 +12,12 @@ using System.Text;
 using System.Windows.Forms;
 using Map=System.Collections.Generic.Dictionary<string,object>;
 
-[assembly:AssemblyTitle("晴山文件连接")]
-[assembly:AssemblyDescription("晴山文件连接 for Windows")]
+[assembly:AssemblyTitle("晴山客户端 · 预览版")]
+[assembly:AssemblyDescription("晴山客户端 · 预览版 for Windows")]
 [assembly:AssemblyCompany("晴山")]
-[assembly:AssemblyProduct("晴山文件连接")]
-[assembly:AssemblyVersion("4.5.0.0")]
-[assembly:AssemblyFileVersion("4.5.0.0")]
+[assembly:AssemblyProduct("晴山客户端 · 预览版")]
+[assembly:AssemblyVersion("5.0.0.0")]
+[assembly:AssemblyFileVersion("5.0.0.0")]
 namespace Qingshan {
 internal static class Program {
     [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
@@ -27,15 +27,15 @@ internal static class Program {
         if(Environment.OSVersion.Platform==PlatformID.Win32NT)SetProcessDPIAware();
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         bool owner;
-        using(var instance=new Mutex(true,@"Local\QingshanWindowsUI33",out owner)) {
-            if(!owner){MessageBox.Show("晴山已打开，请从任务栏切换到原窗口。","晴山文件连接");return 0;}
+        using(var instance=new Mutex(true,@"Local\QingshanWindowsPreview5UI33",out owner)) {
+            if(!owner){MessageBox.Show("晴山已打开，请从任务栏切换到原窗口。","晴山客户端 · 预览版");return 0;}
             try{Application.Run(new Dashboard());}finally{instance.ReleaseMutex();}
         }
         return 0;
     }
 }
 internal static class LocalOptions {
-    static readonly byte[] Purpose=Encoding.UTF8.GetBytes("QingshanWindows/Tunnel/1");
+    static readonly byte[] Purpose=Encoding.UTF8.GetBytes("QingshanWindowsPreview5/Tunnel/1");
     static string PathName{get{return Path.Combine(Connection.PrivateDir,"tunnel.dat");}}
     public static string[] Load(){
         if(!File.Exists(PathName))return null;
@@ -93,7 +93,7 @@ internal class Surface:Form {
 }
 internal sealed class Approval:Surface {
     public string Decision="cancel";
-    internal Approval(string name,Map data,Func<bool> active):base("晴山文件连接 · 仅本次授权",564,330){
+    internal Approval(string name,Map data,Func<bool> active):base("晴山客户端 · 仅本次授权",564,330){
         bool app=name=="win_uninstall";bool wizard=app&&Object.Equals(data["mode"],"wizard");
         bool other=!app&&name!="win_delete_permanently";
         string label=other?"同意本次操作":app?(wizard?"启动卸载向导":"打开系统设置"):"确认永久删除";
@@ -130,38 +130,22 @@ internal sealed class Dashboard:Surface {
     readonly System.Windows.Forms.Timer monitor=new System.Windows.Forms.Timer{Interval=350};
     readonly List<Control> edits=new List<Control>();
     readonly Dictionary<string,string> paths=new Dictionary<string,string>();
+    readonly List<ResourceRow> rows=new List<ResourceRow>();
+    readonly RadioButton resourceMode;
+    readonly Control[] fileControls,resourceControls;
+    bool IsResource{get{return resourceMode.Checked;}}
     Connection connection;
     bool all,checking;
     int next=1;
-    Release available;
-    bool showingUpdates;
-    async void AutoCheck(){
-        if(!UpdateCenter.Automatic||Environment.OSVersion.Platform!=PlatformID.Win32NT)return;
-        try{
-            var found=await System.Threading.Tasks.Task.Run(()=>Release.Latest());
-            if(!IsDisposed&&found!=null&&found.Newer&&!showingUpdates){
-                available=found;updateButton.Text="更新 "+found.Version;
-            }
-        }catch{} // Network trouble should never stop sharing.
+    void About(){
+        MessageBox.Show(this,"独立预览版不接收正式版更新。请在本机先配置云 CLI 或 SSH 别名。切换模式后重新连接并在 ChatGPT 刷新工具。","晴山客户端 5.0.0",MessageBoxButtons.OK,MessageBoxIcon.Information);
     }
-    readonly Button updateButton;
-    void Updates(){
-        if(showingUpdates)return;
-        showingUpdates=true;
-        try{
-            using(var page=new UpdateCenter(()=>connection==null&&!checking,available)){
-                if(page.ShowDialog(this)==DialogResult.OK)Close();
-                available=page.Selected;
-                updateButton.Text=available!=null&&available.Newer?"更新 "+available.Version:"软件更新";
-            }
-        }finally{showingUpdates=false;}
-    }
-    internal Dashboard():base("晴山文件连接 4.5.0  ·  Windows",W,638){
+    internal Dashboard():base("晴山客户端 · 预览版 5.0.0  ·  Windows",W,638){
         var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("Mark.png");
         if(image!=null)Put(new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},26,20,48,48);
-        L("晴山文件连接",88,13,320,34,15,true);
-        L("WINDOWS    /    4.5.0",90,45,302,21,8.5f,true,sub);
-        updateButton=B("软件更新",382,25,128,32,Updates,Color.White,teal);
+        L("晴山客户端 · 预览版",88,13,282,34,15,true);
+        L("WINDOWS    /    5.0.0",90,45,302,21,8.5f,true,sub);
+        B("版本说明",382,25,128,32,About,Color.White,teal);
         state=L("未连接",522,25,155,32,10,true,teal);state.TextAlign=ContentAlignment.MiddleCenter;state.BackColor=soft;
         Line(85,W);
         L("01    OpenAI 隧道",26,97,245,32,11,true);
@@ -175,7 +159,9 @@ internal sealed class Dashboard:Surface {
         var forget=B("清除已存信息",544,207,133,30,Forget,Color.White,sub);
         L("请使用 Windows 专用隧道。密钥只在本机填写，不要发给聊天助手。",27,240,648,24,9,false,sub);
         Line(276,W);
-        L("02    授权位置",26,287,195,34,11,true);
+        L("02",26,287,29,34,11,true);
+        var fileMode=Put(new RadioButton{Text="文件与桌面",Checked=true},58,288,111,33);
+        resourceMode=Put(new RadioButton{Text="云与 SSH"},171,288,101,33);
         var choose=B("选择文件夹",274,289,112,32,Pick);
         var drives=B("一键授权全部磁盘",396,289,164,32,AllDrives);
         var clear=B("清空列表",570,289,107,32,ClearPaths);
@@ -183,8 +169,16 @@ internal sealed class Dashboard:Surface {
         info=L("",27,410,650,26,9,false,sub);
         write=Put(new CheckBox{Text="完全读写（普通文件）"},26,438,225,32);
         renew=Put(new CheckBox{Text="自动续期（每 24 小时）"},265,438,236,32);
-        B("已安装的应用",526,438,151,32,()=>Open("ms-settings:appsfeatures"),Color.White,sub);
-        L("默认只读。卸载应用需全部磁盘读写。永久删除和卸载均须在本机确认。",27,472,650,26,9,false,sub);
+        var apps=B("已安装的应用",526,438,151,32,()=>Open("ms-settings:appsfeatures"),Color.White,sub);
+        var fileNote=L("默认只读。卸载应用需全部磁盘读写。永久删除和卸载均须在本机确认。",27,472,650,26,9,false,sub);
+        fileControls=new Control[]{choose,drives,clear,write,renew,apps,fileNote};
+        var add=B("添加资源",274,289,128,32,()=>EditRow(false));
+        var edit=B("编辑选中项",412,289,128,32,()=>EditRow(true));
+        var remove=B("移除选中项",550,289,127,32,RemoveRow,Color.White,rust);
+        var resourceNote=L("仅开放阿里云 ECS、腾讯云 CVM 状态和 SSH uptime 查询。文件与桌面保持关闭。",27,438,650,30,9.2f,true);
+        var lifetime=L("单次最长 24 小时。只引用本机已有配置。退出客户端后会清空资源列表。",27,472,650,26,9,false,sub);
+        resourceControls=new Control[]{add,edit,remove,resourceNote,lifetime};
+        listed.DoubleClick+=(s,e)=>{if(IsResource)EditRow(true);};
         Line(507,W);
         description=L("请选择本次共享的位置。关闭窗口即停止共享。",26,514,652,29,9.3f,true);
         latest=L("本机自检无需密钥，不会联网。",26,544,652,24,8.8f,false,sub);
@@ -197,9 +191,14 @@ internal sealed class Dashboard:Surface {
         endTask=B("取消复制",341,579,129,40,()=>CopyCommand("cancel"),Color.White,rust);
         UpdateTransfer(null);
         monitor.Tick+=(s,e)=>UpdateTransfer(connection==null?null:connection.CurrentCopy());
-        Shown+=(s,e)=>{monitor.Start();AutoCheck();};
+        Shown+=(s,e)=>{monitor.Start();};
         FormClosed+=(s,e)=>monitor.Dispose();
-        edits.AddRange(new Control[]{tunnel,secret,remember,forget,choose,drives,clear,listed,write,renew,test});
+        edits.AddRange(new Control[]{tunnel,secret,remember,forget,choose,drives,clear,listed,write,renew,test,fileMode,resourceMode,add,edit,remove});
+        resourceMode.CheckedChanged+=(s,e)=>{
+            Display();state.Text="未连接";
+            description.Text=IsResource?"添加要查询的资源，无需共享任何文件夹。":"请选择本次共享的位置。关闭窗口即停止共享。";
+            latest.Text=IsResource?"本机自检只核对清单和隧道组件。云账号及 SSH 连通性需要实际调用确认。":"本机自检无需密钥，不会联网。";
+        };
         FormClosing+=(s,e)=>{if(connection!=null)connection.Stop();};
         Shown+=(s,e)=>{
             try{var pair=LocalOptions.Load();if(pair!=null){tunnel.Text=pair[0];secret.Text=pair[1];remember.Checked=true;}}
@@ -241,10 +240,47 @@ internal sealed class Dashboard:Surface {
         catch{description.Text="清除失败，请检查本机设置目录权限。";}
     }
     void Display(){
+        foreach(var control in fileControls)control.Visible=!IsResource;
+        foreach(var control in resourceControls)control.Visible=IsResource;
         listed.Items.Clear();
+        if(IsResource){
+            foreach(var row in rows)listed.Items.Add(row);
+            info.Text=rows.Count==0?"尚未选择资源。请先在本机配置云 CLI 或 OpenSSH，再添加资源。":
+                "已选择 "+rows.Count+" / 32 项。显示名称会提供给 ChatGPT，配置名只供本机使用。";
+            return;
+        }
         foreach(var pair in paths)listed.Items.Add("  "+pair.Key+"     "+pair.Value);
         info.Text=paths.Count==0?"未授权任何位置。可选择文件夹，或一次加入当前可用的本地磁盘。":
             (all?"已选择当前可用的本地磁盘":"已选择 "+paths.Count+" 个文件夹")+"。系统、隐藏、链接及受保护项目除外。";
+    }
+    void EditRow(bool edit){
+        if(!IsResource||checking||connection!=null)return;
+        int i=listed.SelectedIndex;
+        if(edit&&i<0){description.Text="请先选中一项资源。";return;}
+        if(!edit&&rows.Count>=32){description.Text="最多可选择 32 项资源。";return;}
+        using(var form=new ResourceEditor(edit?rows[i]:null,rows)){
+            if(form.ShowDialog(this)!=DialogResult.OK)return;
+            if(edit)rows[i]=form.Selection;else rows.Add(form.Selection);
+            Display();listed.SelectedIndex=edit?i:rows.Count-1;
+            ResetStatus();
+        }
+    }
+    void RemoveRow(){
+        if(!IsResource||checking||connection!=null)return;
+        int i=listed.SelectedIndex;
+        if(i<0){description.Text="请先选中要从本次清单中移除的资源。";return;}
+        rows.RemoveAt(i);Display();ResetStatus();
+    }
+    void ResetStatus(){
+        state.Text="未连接";description.Text="本次清单已更新，连接前请核对资源。";
+        latest.Text="不会修改云账号、SSH 配置或服务器。";
+    }
+    bool ReadSelection(out ResourceSet selection){
+        selection=null;
+        if(!IsResource)return true;
+        if(rows.Count==0){description.Text="请先添加至少一项云实例或 SSH 主机。";return false;}
+        try{selection=ResourceRow.Selection(rows);return true;}
+        catch(ArgumentException){description.Text="清单不符合要求，请检查资源名称及本机配置名。";return false;}
     }
     void ClearPaths(){all=false;paths.Clear();next=1;Display();}
     void Pick(){
@@ -287,43 +323,65 @@ internal sealed class Dashboard:Surface {
         }));}catch{return "cancel";}
     }
     void Check(){
-        checking=true;EnabledState(true);description.Text="正在校验官方组件和本地文件服务…";state.Text="自检中";
-        var roots=new Dictionary<string,string>(paths);bool writable=write.Checked;
+        ResourceSet selection;
+        if(!ReadSelection(out selection))return;
+        bool resource=selection!=null;
+        checking=true;EnabledState(true);description.Text=resource?"正在校验官方组件和资源清单…":"正在校验官方组件和本地文件服务…";state.Text="自检中";
+        var roots=resource?new Dictionary<string,string>():new Dictionary<string,string>(paths);
+        bool writable=!resource&&write.Checked;
         ThreadPool.QueueUserWorkItem(_=>{
             string result="已通过",msg="",detail="";
             try{
                 using(Connection.Verified(Connection.Architecture)){}
                 detail="已核对官方客户端 0.0.23。";
-                if(roots.Count>0)using(var f=new Files(roots,writable)){
-                    foreach(string key in roots.Keys){f.Call("win_list",Json.Obj("path",key));}
+                if(resource){
+                    using(var service=new Protocol(roots,false,false,false,()=>true,null,s=>{},selection)){
+                        var output=service.Invoke("center-list",new Map());
+                        if(!Object.Equals(Json.Get(output,"ok"),true))throw new InvalidOperationException();
+                    }
+                    msg="本机清单和隧道组件自检通过。";
+                    detail+="已核对 "+selection.Count+" 项。未联网，未验证云账号或 SSH 主机。";
+                }else{
+                    if(roots.Count>0)using(var f=new Files(roots,writable)){
+                        foreach(string key in roots.Keys){f.Call("win_list",Json.Obj("path",key));}
+                    }
+                    detail+="已测试 "+roots.Count+" 个位置。";
+                    LocalCheck.RoundTrip();
+                    msg="本机自检通过，未联网。";
+                    detail+="独立样本读写正常。";
                 }
-                detail+="已测试 "+roots.Count+" 个位置。";
-                LocalCheck.RoundTrip();
-                msg="本机自检通过，未联网。";
-                detail+="独立样本读写正常。";
-            }catch{result="未通过";msg="本机自检未通过。";detail+=detail==""?"官方组件缺失或校验失败，请重新安装。":detail.EndsWith("。")&&!detail.Contains("个位置")?"请检查授权位置和访问权限。":"请检查个人主目录能否创建测试文件。";}
+            }catch{result="未通过";msg="本机自检未通过。";detail+=detail==""?"官方组件缺失或校验失败，请重新安装。":resource?"请检查已选资源。":detail.EndsWith("。")&&!detail.Contains("个位置")?"请检查授权位置和访问权限。":"请检查个人主目录能否创建测试文件。";}
             Post(()=>{checking=false;EnabledState(false);state.Text=result;description.Text=msg;latest.Text=detail;});
         });
     }
     void Toggle(){
         if(connection!=null){connection.Stop();primary.Enabled=false;description.Text="正在停止共享…";return;}
-        if(paths.Count==0){description.Text="请先选择文件夹或授权本地磁盘。";return;}
+        ResourceSet selection;
+        if(!ReadSelection(out selection))return;
+        bool resource=selection!=null;
+        if(!resource&&paths.Count==0){description.Text="请先选择文件夹或授权本地磁盘。";return;}
         var id=tunnel.Text.Trim();var key=secret.Text.Trim();
         if(!Connection.ValidId(id)){description.Text="请填写 Windows 专用的完整 Tunnel ID，以 tunnel_ 开头。";tunnel.Focus();return;}
         if(key.Length<12||key.StartsWith("sk-admin-",StringComparison.OrdinalIgnoreCase)){description.Text="请填写 Tunnels 运行密钥，不要使用管理员密钥。";secret.Focus();return;}
-        string prompt="即将向有权使用这条隧道的客户端开放"+(all?"下列本机磁盘":"以下文件夹")+"。\n\n"+
+        string prompt=resource?
+            "授权此隧道查询下列 "+rows.Count+" 项资源。仅提供显示名称、类型、资源编号和允许查询的状态。\n\n"+
+            String.Join("\n",rows.Take(6).Select(row=>row.ToString()))+
+            (rows.Count>6?"\n另有 "+(rows.Count-6)+" 项，请先核对完整列表。":"")+
+            "\n\n可查询实例状态或 SSH uptime。文件与桌面权限关闭，不自动续期。最长 24 小时。"+
+            "\n隧道尾号 "+id.Substring(id.Length-6)+"，请确认只关联了可信工作区。现在连接吗？":
+            "即将向有权使用这条隧道的客户端开放"+(all?"下列本机磁盘":"以下文件夹")+"。\n\n"+
             String.Join("\n",paths.Values.Take(8))+(paths.Count>8?"\n另有 "+(paths.Count-8)+" 个位置，请先核对完整列表。":"")+
             "\n\n"+(write.Checked?"读写普通文件，允许覆盖和移入恢复区。\n跨盘复制、永久删除"+(all?"、桌面及应用操作":"")+"将单独在本机确认。":"仅读取普通文件。")+
             "\n"+(renew.Checked?"窗口打开期间自动续期。":"最长 24 小时。")+"  隧道尾号 "+id.Substring(id.Length-6)+"\n\n请确认隧道只关联了可信工作区。现在连接吗？";
         if(MessageBox.Show(this,prompt,"确认本次共享",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
         try{
             if(remember.Checked)LocalOptions.Save(id,key);else LocalOptions.Forget();
-            connection=new Connection(paths,write.Checked,all,renew.Checked,
+            connection=new Connection(resource?new Dictionary<string,string>():paths,!resource&&write.Checked,!resource&&all,!resource&&renew.Checked,
                 (a,b)=>Post(()=>{state.Text=a;description.Text=b;}),
                 a=>Post(()=>latest.Text=DateTime.Now.ToString("HH:mm:ss")+"    "+a),
-                Request,end=>Post(()=>{connection=null;EnabledState(false);state.Text="未连接";description.Text=end;latest.Text="已关闭本次文件服务。";}));
+                Request,end=>Post(()=>{connection=null;EnabledState(false);state.Text="未连接";description.Text=end;latest.Text=resource?"已关闭本次资源查询。":"已关闭本次文件服务。";}),selection);
             EnabledState(true);state.Text="连接中";description.Text="正在启动已校验的官方隧道客户端。";
-            latest.Text=(write.Checked?"读写普通文件":"只读")+"    /    "+paths.Count+" 个位置    /    "+(renew.Checked?"自动续期":"24 小时");
+            latest.Text=resource?"状态查询    /    "+selection.Count+" 项资源    /    24 小时":(write.Checked?"读写普通文件":"只读")+"    /    "+paths.Count+" 个位置    /    "+(renew.Checked?"自动续期":"24 小时");
             connection.Start(id,key);secret.Clear();
             if(remember.Checked)secret.Text=key;
         }catch(InvalidOperationException){Stopped("请检查隧道信息，确认已填写运行密钥。");}

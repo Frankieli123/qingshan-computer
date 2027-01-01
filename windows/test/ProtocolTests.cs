@@ -446,6 +446,48 @@ internal static class ProtocolTests {
         }
         Console.WriteLine("PASS Windows synthetic single-window preview, image lifetime, calculator filters, input limits and web with file preview");
     }
+    static void ResourceScope(string dir){
+        var roots=new Dictionary<string,string>();
+        var local=new Dictionary<string,string>{{Alias,dir}};
+        var selection=ResourceRow.Selection(new[]{new ResourceRow("ssh","只读测试","my-alias","","")});
+        Action<Action> reject=action=>{
+            bool invalid=false;try{action();}catch(ArgumentException){invalid=true;}
+            Check(invalid,"invalid or mixed resource selection");
+        };
+        reject(()=>Protocol.CheckScope(roots,false,false,false,null));
+        reject(()=>Protocol.CheckScope(local,false,false,false,selection));
+        reject(()=>Protocol.CheckScope(roots,true,false,false,selection));
+        reject(()=>Protocol.CheckScope(roots,false,true,false,selection));
+        reject(()=>Protocol.CheckScope(roots,false,false,true,selection));
+        reject(()=>new ResourceRow("ssh","无效|额外字段","my-alias","",""));
+        reject(()=>new ResourceRow("ssh","无效","my-alias\nextra","",""));
+        reject(()=>ResourceRow.Selection(new ResourceRow[0]));
+        reject(()=>new ResourceSet("ssh|无效|--invalid"));
+        reject(()=>new ResourceSet("ssh|无效|one two"));
+        bool live=false;
+        using(var p=new Protocol(roots,false,false,false,()=>live,null,s=>{},selection)){
+            var info=Result(Decode(p.Respond(Req(1,"initialize"))));
+            Check(((string)info["instructions"]).Contains("center-list"),"resource instructions");
+            var catalog=(object[])Result(Decode(p.Respond(Req(2,"tools/list"))))["tools"];
+            var names=catalog.Cast<Map>().Select(t=>(string)t["name"]).ToArray();
+            Check(names.Contains("center-list")&&names.Contains("center-ssh")&&names.All(n=>n.StartsWith("center-")),"resources only catalog");
+            Func<string,Map,Map> call=(name,args)=>Payload(Result(Decode(p.Respond(Req(3,"tools/call",Obj("name",name,"arguments",args))))));
+            Check(!(bool)call("center-list",Obj())["ok"],"unconfirmed session");
+            live=true;
+            var listed=call("center-list",Obj());
+            Check((bool)listed["ok"]&&((object[])listed["resources"]).Length==1&&!Encode(listed).Contains("my-alias"),"local profile excluded");
+            foreach(string n in new[]{"device_context","file_read","file_query","file_write","task_status","window_act","desktop_open","storage_report","win_status","win_list","win_write","win_apps","win_uninstall","win_action_status"})
+                Check(!(bool)call(n,Obj())["ok"],"not available in resource session "+n);
+            Check(!(bool)call("center-list",Obj("extra",true))["ok"],"extra fields refused");
+            Check(!(bool)call("center-ssh",Obj("command","test"))["ok"],"unpublished command refused");
+            p.Revoke();
+            Check(!(bool)call("center-list",Obj())["ok"],"resource lease revoked");
+        }
+        using(var c=new Fixture(dir)){
+            c.Initialize();c.Tool("center-list",Obj(),false);c.Tool("center-ssh",Obj(),false);
+        }
+        Console.WriteLine("PASS isolated Windows resource session, clean catalog, validation, offline and revoked requests");
+    }
     public static void Run(){
         assertions=0;
         string d=Path.Combine(Path.GetTempPath(),"qsprotocol-"+Guid.NewGuid().ToString("N"));
@@ -453,6 +495,7 @@ internal static class ProtocolTests {
         Directory.CreateDirectory(d);
         try {
             Framing(d);
+            ResourceScope(d);
             Standard(d);
             Unified(d);
             Batch(d);

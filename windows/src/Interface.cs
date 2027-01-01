@@ -64,7 +64,7 @@ internal sealed partial class Protocol {
         return d.ToArray();
     }
     readonly string session=Guid.NewGuid().ToString("N");
-    readonly LocalDesktop desktop=new LocalDesktop();
+    readonly LocalDesktop desktop;
     string Blocked(string name){
         if(new[]{"device_context","storage_report","file_query","file_read","task_status"}.Contains(name))return null;
         if(!writable)return "read_only";
@@ -84,7 +84,15 @@ internal sealed partial class Protocol {
         return info;
     }
     internal Map Invoke(string name,Map a){
-        var tool=DirectoryTools.Value.FirstOrDefault(t=>(string)t["name"]==name);
+        var tool=catalog.FirstOrDefault(t=>(string)t["name"]==name);
+        if(resources!=null){
+            if(tool==null||a==null)return Fail("本次只能查询所选资源的状态。");
+            if(!Active())return Fail("连接已关闭，请在本机重新授权。");
+            try{
+                var result=resources.Invoke(name,a);
+                return Active()?result:Fail("已停止共享，查询结果已丢弃。");
+            }catch{return Fail("资源查询未完成，请检查本机客户端及账号授权。");}
+        }
         if(tool==null)return Legacy(name,a);
         if(a==null||!Valid(tool,a))return Fail("请核对工具参数、范围和类型。");
         if(!Active())return Fail("连接已关闭，请重新核对设备。");

@@ -2,13 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleIdentifier</key><string>cc.slee.qingshan.mac310</string>
+<key>CFBundleIdentifier</key><string>cc.slee.qingshan.client.preview5</string>
 <key>CFBundleExecutable</key><string>Qingshan</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleName</key><string>晴山文件连接</string>
-<key>CFBundleDisplayName</key><string>晴山文件连接</string>
-<key>CFBundleShortVersionString</key><string>4.5.0</string>
-<key>CFBundleVersion</key><string>450</string>
+<key>CFBundleName</key><string>晴山客户端预览版</string>
+<key>CFBundleDisplayName</key><string>晴山客户端预览版</string>
+<key>CFBundleShortVersionString</key><string>5.0.0</string>
+<key>CFBundleVersion</key><string>500</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSFileQuarantineEnabled</key><true/>
 <key>NSHighResolutionCapable</key><true/>

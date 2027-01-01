@@ -72,7 +72,7 @@ final class FeedDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
 }
 
 enum Feed {
-    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.0"
+    static let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.0.0"
     static func fetch(_ url:URL,asset:Bool) async throws -> URL {
         let settings=URLSessionConfiguration.ephemeral
         settings.httpCookieStorage=nil
@@ -155,7 +155,7 @@ enum Feed {
         do {try release.verify(url,current:Feed.current)}
         catch {self.file=nil;message="安装包已变化，请重新下载。";return}
         let box=NSAlert()
-        box.messageText="安装晴山文件连接 \(release.version)？"
+        box.messageText="安装晴山客户端预览版 \(release.version)？"
         box.informativeText=(isActive() ? "将先停止当前共享，未完成的传输会中断。":"") +
             "将退出应用并打开 macOS 安装器。本版未经过 Apple 公证，请核对系统提示。"
         box.addButton(withTitle:"取消");box.addButton(withTitle:isActive() ? "停止共享并安装" : "退出并安装")
