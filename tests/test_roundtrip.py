@@ -90,10 +90,19 @@ def run(base):
                         assert attrs[n]['destructiveHint'] and not attrs[n]['readOnlyHint']
                     for n in ('app_query','task_status','file_query','device_context','storage_report','file_read'):assert attrs[n]['readOnlyHint']
                     st=call("mac_status");assert st['management']['app_uninstall'] and st['management']['permanent_delete'] and st['management']['app_quit']
-                    assert st['version']=='4.5.1' and st['catalog_size']==24
+                    assert st['version']=='4.5.2' and st['catalog_size']==24
                     assert st['management']['app_force_quit'] and st['management']['app_install_assist']
                     assert not attrs['install_assist']['destructiveHint'] and not attrs['install_assist']['readOnlyHint']
                     print('PASS 24 MCP tools, version, permissions and annotations')
+                    assert st["source_write_roots"]==["我的文件"]
+                    source="我的文件/Documents/manifest.json"
+                    manifest=json.dumps(dict(manifest_version=3,name="Example",version="1.0"))
+                    new=call("mac_write",path=source,expected_version="new",content=manifest)
+                    assert new["ok"] and call("file_read",path=source)["content"]==manifest
+                    update=call("file_write",path=source,expected_version=new["version"],content=manifest+"\n")
+                    assert update["ok"] and update["backup_id"]
+                    assert call("mac_read",path=source)["content"]==manifest+"\n"
+                    print("PASS stdio MCP direct manifest creation, edit and readback")
                     capacity=call("mac_storage_capacity")
                     assert capacity['ok'] and capacity['filesystems'],capacity
                     assert {label for fs in capacity['filesystems'] for label in fs['locations']}=={"我的文件","位置2"}

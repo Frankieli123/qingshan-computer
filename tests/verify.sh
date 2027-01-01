@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for t in tests/test_{app_ops,diagnostics,purge_ops,cross_volume,roundtrip,settings}.py; do
+for t in tests/test_{app_ops,diagnostics,purge_ops,cross_volume,roundtrip,settings,sources}.py; do
   python3 -IB "$t"
 done
 bash windows/build.sh

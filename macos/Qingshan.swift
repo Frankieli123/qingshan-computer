@@ -191,7 +191,7 @@ enum Local {
             }
             let alert=NSAlert()
             alert.messageText="允许本次共享 \(rows.count) 个位置？"
-            let access=write && !backup ? "普通文件可以修改、覆盖和移入恢复区。" : "仅读取普通文件。"
+            let access=write && !backup ? "可直接修改普通文件、源码和扩展清单。重新加载扩展后，修改可能生效。" : "仅读取普通文件。"
             let duration=renew && !backup ? "应用运行期间自动续期。" : "最长 24 小时。"
             let closing=keep ? "关闭窗口后仍共享。请从菜单栏停止或退出。" : "关闭窗口即停止共享。"
             let retry = !backup && reconnect ? "断线时仅重连本次位置。" : ""
@@ -328,7 +328,7 @@ struct ControlPanel:View {
                     }
                 }.frame(minHeight:70,maxHeight:108).listStyle(.bordered)
                 HStack(spacing:32){
-                    Toggle("完全读写（普通文件）",isOn:$pc.write)
+                    Toggle("完全读写（含源码和扩展清单）",isOn:$pc.write)
                     Toggle("自动续期",isOn:$pc.renew)
                 }.disabled(pc.backup)
             }.disabled(pc.active || pc.selecting)

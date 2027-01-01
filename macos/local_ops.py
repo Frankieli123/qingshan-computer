@@ -6,7 +6,7 @@ from urllib.parse import urlsplit, unquote
 R=sys.modules['qs_reader']
 BLOCK=1024*1024
 DOCS=set("pdf csv tsv txt md doc docx xlsx xls ppt pptx odt ods json png gif webp bmp heic jpg jpeg tiff tif psd raw dng wav mp3 m4a flac ogg aac avi mkv webm mp4 mov m4v zip 7z rar".split())
-STATIC=set("html htm css js mjs json txt md png jpg jpeg gif ico webp avif woff woff2".split())
+STATIC=set("html htm css js mjs cjs jsx ts tsx json txt md svg png jpg jpeg gif ico webp avif woff woff2".split())
 
 def stop(code,msg):
     raise R.Refused(code,msg)
@@ -150,6 +150,41 @@ def assertions(data):
         if not all(isinstance(x,str) and 1<=len(x)<=256 for x in row.values()):raise ValueError()
     return rules
 
+def extension_resources(manifest):
+    """Check common local extension entry points without executing any of them."""
+    def paths(group,key):
+        values=group.get(key,[])
+        if not isinstance(values,list):raise ValueError()
+        yield from values
+    def fields(group,*keys):
+        if not isinstance(group,dict):raise ValueError()
+        for key in keys:
+            if key in group:yield group[key]
+    if (manifest.get("manifest_version") not in (2,3) or
+        not all(isinstance(manifest.get(k),str) and manifest[k].strip() for k in ("name","version"))):
+        raise ValueError()
+    yield from fields(manifest,"options_page","devtools_page")
+    background=manifest.get("background",{})
+    yield from fields(background,"service_worker","page")
+    yield from paths(background,"scripts")
+    yield from fields(manifest.get("options_ui",{}),"page")
+    yield from fields(manifest.get("side_panel",{}),"default_path")
+    for key in ("action","browser_action","page_action"):
+        action=manifest.get(key,{})
+        yield from fields(action,"default_popup")
+        icons=action.get("default_icon",{})
+        if isinstance(icons,str):yield icons
+        elif isinstance(icons,dict):yield from icons.values()
+        else:raise ValueError()
+    icons=manifest.get("icons",{})
+    if not isinstance(icons,dict):raise ValueError()
+    yield from icons.values()
+    for item in paths(manifest,"content_scripts"):
+        if not isinstance(item,dict):raise ValueError()
+        yield from paths(item,"js")
+        yield from paths(item,"css")
+
+
 class Build:
     def __init__(self,r,check,progress):
         self.r=r
@@ -172,7 +207,8 @@ class Build:
                     self.check()
                     seen+=1
                     if seen>3000:stop('LIMIT','单次静态构建最多检查 3000 项。')
-                    if not R.safe(entry.name) or R.RESERVED.search(R.normalized(entry.name)):
+                    reserved=R.RESERVED.search(R.normalized(entry.name))
+                    if not R.safe(entry.name) or (reserved and not R.project_leaf(entry.name)):
                         excluded+=1
                         continue
                     try:st=self.r.inspect(fd,entry.name,os.fstat(fd).st_dev)
@@ -181,9 +217,12 @@ class Build:
                         continue
                     p=path+'/'+entry.name
                     if stat.S_ISDIR(st.st_mode):
+                        if reserved:
+                            excluded+=1
+                            continue
                         if depth>=8:stop('LIMIT','静态项目深度超过 8 层。')
                         walk(p,depth+1)
-                    elif not st.st_mode&0o7111 and R.extension(entry.name) in STATIC:
+                    elif not st.st_mode&0o7111 and R.source_suffix(entry.name) in STATIC:
                         total+=st.st_size
                         if len(rows)>=500 or total>64*1024**2 or st.st_size>16*1024**2:stop("LIMIT","静态构建限制 500 个文件、单件 16 MiB、合计 64 MiB。")
                         rows.append((p,R.version(st)))
@@ -215,7 +254,7 @@ class Build:
         if a['mode']=='test' and RULE_FILE not in paths:errors.append(dict(path=RULE_FILE,issue='缺少测试清单'))
         need_text=RULE_FILE in paths and a['mode']!='check'
         paths.discard(RULE_FILE)
-        if 'index.html' not in paths:errors.append(dict(path='index.html',issue='缺少首页'))
+        is_extension=False
         with tempfile.TemporaryFile(dir=self.r.path) as tmp:
             with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED) as out:
                 for i,(p,v) in enumerate(display['plan']):
@@ -230,9 +269,17 @@ class Build:
                     try:
                         if short==RULE_FILE:
                             rules=assertions(b)
-                        elif short.lower().endswith(('.htm','.html','.txt','.css','.md','.js','.mjs','.json')):
+                        elif short.lower().endswith(('.htm','.html','.txt','.css','.md','.js','.mjs','.cjs','.ts','.tsx','.jsx','.json')):
                             body=b.decode('utf-8-sig')
-                            if short.lower().endswith('.json'):json.loads(body,parse_constant=reject_constant)
+                            if short.lower().endswith('.json'):
+                                obj=json.loads(body,parse_constant=reject_constant)
+                                if short=='manifest.json' and isinstance(obj,dict) and 'manifest_version' in obj:
+                                    is_extension=True
+                                    for ref in extension_resources(obj):
+                                        if not isinstance(ref,str) or not ref:raise ValueError()
+                                        resource=unquote(urlsplit(ref).path).lstrip('/')
+                                        if resource not in paths and len(errors)<25:
+                                            errors.append(dict(path=short,issue='扩展资源不在清单内',resource=ref[:150]))
                             if need_text:texts[short]=body
                         if short.lower().endswith(('.htm','.html')):
                             parser=Links()
@@ -253,6 +300,8 @@ class Build:
                     count+=len(b)
                     self.progress(count,i+1,'checking_files')
             self.check()
+            if not is_extension and 'index.html' not in paths:
+                errors.append(dict(path='index.html',issue='缺少首页或浏览器扩展清单'))
             manifest=hashlib.sha256(''.join(digests[k]+'  '+k+'\n' for k in sorted(digests,key=lambda s:s.encode('utf-16-be'))).encode()).hexdigest()
             if a.get('expected_manifest',manifest)!=manifest:errors.append(dict(path='.',issue='内容与指定清单不一致'))
             if a['mode']!='check':
