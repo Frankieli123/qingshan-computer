@@ -20,6 +20,8 @@ jobs:
       - run: /usr/bin/python3 -IB tests/test_sources.py
       - run: /usr/bin/python3 -IB tests/test_projects.py --mac
       - run: /usr/bin/python3 -IB tests/test_link.py --mac
+      - run: /usr/bin/python3 -IB tests/test_center.py
+      - run: /usr/bin/python3 -IB macos/tests/test_home_link.py
       - run: bash macos/build.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -50,6 +52,8 @@ jobs:
           python -IB ../tests/test_link.py --windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -IB ../tests/test_projects.py --windows
+          & .\build\Test.exe dashboard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check public release metadata using the desktop updater
         working-directory: windows
         shell: pwsh
@@ -89,6 +93,8 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/office/bin:/usr/bin:$PATH"
           bash tests/verify.sh
+          cd windows
+          xvfb-run -a -s "-screen 0 1440x960x24" mono build/Test.exe dashboard
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows

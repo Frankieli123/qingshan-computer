@@ -94,6 +94,18 @@ enum Local {
     var centerBound:Bool {!boundLabel.isEmpty}
     var centerReadOnly:Bool {center && centerBound && !boundWrite}
     var effectiveWrite:Bool {write && !backup && !centerReadOnly}
+    var primaryTitle:String {
+        if active {
+            if phase=="正在停止" {return "正在停止…"}
+            return checking ? "停止自检" : "停止共享"
+        }
+        return center ? "连接管理中心" : backup ? "连接备用" : "连接 OpenAI"
+    }
+    var primaryDisabled:Bool {
+        if active {return phase=="正在停止"}
+        return selecting || roots.isEmpty || (center && !centerBound)
+    }
+    var routeTitle:String {center ? "晴山管理中心" : backup ? "自有只读备用" : "OpenAI 官方"}
     func savedCenter()->Row? {
         guard let raw=Vault.get(center:true),
               let data=(try? JSONSerialization.jsonObject(with:Data(raw.utf8))) as? Row,
@@ -115,6 +127,10 @@ enum Local {
                 boundLabel="";boundWrite=false
                 status="请填写可信的私有 HTTPS 地址和管理网页生成的配对码。"
             }
+        }else if backup {
+            status="请核对备用服务域名和本次共享位置。备用线路仅支持只读。"
+        }else{
+            status="请核对 OpenAI 官方隧道信息和本次共享位置。"
         }
     }
     func bindCenter(){
@@ -209,6 +225,22 @@ enum Local {
         UserDefaults.standard.removeObject(forKey:"qHomeRoute")
         roots=[];full=false;write=false;renew=false
         status="已清空共享位置和保存的选择。"
+    }
+    func removeLocation(_ path:String) {
+        guard !active && !selecting && !preparingInstall,
+              let index=roots.firstIndex(where:{$0["path"] as? String == path}) else{return}
+        // Removing a nested entry cannot exclude a subfolder from a shared parent.
+        if roots.contains(where:{row in
+            guard let parent=row["path"] as? String else{return false}
+            return path.hasPrefix(parent+"/")
+        }) {
+            status="此位置仍在上级共享目录中。请先移除上级目录，再选择需要的文件夹。"
+            return
+        }
+        roots.remove(at:index)
+        full=false
+        status=roots.isEmpty ? "已移除本次选择的所有位置。请重新选择文件夹。" :
+            "已从本次共享清单移除该位置，剩余 \(roots.count) 个位置。"
     }
     func restoreChoices(){
         guard rememberChoices,let saved=Choices.load(),let rows=saved["rows"] as? [Row],
@@ -362,7 +394,7 @@ enum Local {
                 DispatchQueue.main.async{ [weak self] in
                     guard let owner=self,owner.generation==ticket else{return}
                     if owner.status=="正在核对授权位置…"{owner.status="未收到服务响应。请检查 Python 3.9+、运行环境与系统权限。"}
-                    if owner.phase=="正在停止"{owner.status="已停止，本次共享已结束。"}
+                    if owner.phase=="正在停止"{owner.status=owner.checking ? "已停止本机自检。" : "已停止，本次共享已结束。"}
                     owner.phase="未连接";owner.active=false;owner.checking=false;owner.pipe=nil;owner.task=nil
                 }
             }
@@ -370,7 +402,7 @@ enum Local {
     }
     func stop(){
         guard active else{return}
-        phase="正在停止";status="正在撤销本次共享…"
+        phase="正在停止";status=checking ? "正在停止本机自检…" : "正在撤销本次共享…"
         try? pipe?.fileHandleForWriting.close()
         if let task=task,task.isRunning{task.terminate()}
     }
@@ -382,106 +414,187 @@ struct ControlPanel:View {
     @AppStorage("autoCheck") private var auto=false
     @AppStorage("autoDownload") private var automaticDownload=false
     private let tint=Color(red:0.09,green:0.46,blue:0.39)
+    private var phaseColor:Color {
+        switch pc.phase {
+        case "已连接": return tint
+        case "正在重连", "等待配对": return .orange
+        case "连接中", "自检中": return .blue
+        default: return .secondary
+        }
+    }
+    private var phaseSymbol:String {
+        switch pc.phase {
+        case "已连接": return "checkmark.circle.fill"
+        case "正在重连": return "arrow.triangle.2.circlepath"
+        case "等待配对", "连接中", "自检中": return "clock"
+        case "正在停止": return "stop.circle"
+        default: return "circle"
+        }
+    }
     var body:some View {
-        VStack(alignment:.leading,spacing:16){
+        VStack(alignment:.leading,spacing:14){
             HStack(spacing:12){
-                Image(systemName:"mountain.2.fill").font(.system(size:28,weight:.medium)).foregroundColor(tint)
-                VStack(alignment:.leading){Text("晴山文件连接").font(.title2.bold());Text("macOS   /   "+Feed.current).font(.caption).foregroundStyle(.secondary)}
+                Image(systemName:"mountain.2.fill").font(.system(size:25,weight:.medium)).foregroundColor(tint)
+                    .frame(width:44,height:44).background(tint.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
+                VStack(alignment:.leading,spacing:2){
+                    Text("晴山文件连接").font(.title2.bold())
+                    Text("macOS  ·  "+Feed.current).font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Text(pc.phase).foregroundColor(tint).font(.headline)
+                Label(pc.phase,systemImage:phaseSymbol).font(.callout.weight(.medium))
+                    .foregroundColor(phaseColor).padding(.horizontal,11).padding(.vertical,6)
+                    .background(phaseColor.opacity(0.10),in:Capsule())
             }
-            Picker("",selection:$pc.screen){
+            Picker("页面",selection:$pc.screen){
                 Text("连接与授权").tag(0)
                 Text("启动与连接").tag(2)
                 Text(updates.item == nil ? "软件更新" : "软件更新  •").tag(1)
             }.pickerStyle(.segmented).labelsHidden()
             if pc.screen==0{connection}else if pc.screen==2{settings}else{updatePage}
-        }.padding(26).frame(width:640,height:602,alignment:.topLeading).tint(tint)
+        }.padding(22)
+        .frame(minWidth:640,idealWidth:680,maxWidth:920,minHeight:550,idealHeight:650,maxHeight:960,alignment:.topLeading)
+        .tint(tint)
         .background(WindowTracker(pc:pc))
         .disabled(pc.preparingInstall)
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in pc.refreshLogin()}
     }
     var connection: some View {
-        VStack(alignment:.leading,spacing:13){
-            Group{
-                HStack(spacing:12){
-                    Text("访问权限").font(.headline)
-                    Picker("访问权限",selection:Binding(get:{pc.effectiveWrite},set:{pc.write=$0})){
-                        Text("只读").tag(false)
-                        Text("完全读写").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width:196)
-                    .disabled(pc.centerReadOnly).help("完全读写（含源码和扩展清单）")
-                    Spacer()
-                    Toggle("自动续期",isOn:$pc.renew)
-                }.disabled(pc.backup)
-                HStack{
-                    Text("连接线路").font(.headline)
-                    Spacer()
-                    Picker("",selection:Binding(get:{pc.center ? 2 : (pc.backup ? 1 : 0)},set:{pc.route($0)})){
-                        Text("晴山管理中心").tag(2)
-                        Text("OpenAI 官方").tag(0)
-                        Text("自有只读备用").tag(1)
-                    }.frame(width:213)
-                }
-                if pc.center {
-                    centerFields
-                }else if pc.backup {
-                    TextField("自己的备用服务域名，不含路径",text:$pc.domain)
-                    Text("备用仅支持只读，不发送 OpenAI 密钥。").foregroundStyle(.secondary)
-                }else{
-                    TextField("本机专用 Tunnel ID",text:$pc.tunnel)
-                    SecureField(pc.remember ? "运行密钥，留空使用已保存的密钥":"运行密钥",text:$pc.secret)
-                    HStack{Toggle("用本机钥匙串保存",isOn:$pc.remember);Spacer();Button("忘记连接信息"){pc.forget()}.buttonStyle(.link)}
-                }
-                Divider()
-                HStack{
-                    Text("授权位置  \(pc.roots.count)").font(.headline);Spacer()
-                    Button("选择文件夹"){pc.choose(all:false)}
-                    Button("一键授权整个 Mac"){pc.choose(all:true)}
-                    Button("清空"){pc.clearSelection()}
-                }
-                List(pc.roots.indices,id:\.self){ i in
-                    HStack{
-                        Text(pc.roots[i]["path"] as? String ?? "").lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(pc.effectiveWrite && pc.roots[i]["locked"] as? Bool != true ? "读写" : "只读").foregroundStyle(.secondary)
-                    }
-                }.frame(minHeight:70,maxHeight:108).listStyle(.bordered)
-
-            }.disabled(pc.active || pc.selecting)
-            Spacer(minLength:0)
-            if pc.active && !pc.checking {
-                Label(pc.keep ? "关窗后继续共享，可从菜单栏停止" : "关窗停止共享，菜单栏保留",systemImage:"menubar.rectangle")
-                    .font(.callout).foregroundStyle(.secondary)
+        VStack(alignment:.leading,spacing:11){
+            ScrollView(.vertical){
+                VStack(alignment:.leading,spacing:14){
+                    routeSection
+                    locationsSection
+                }.padding(.horizontal,3).padding(.vertical,4)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .disabled(pc.active || pc.selecting)
             }
-            Text(pc.status).font(.callout).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
-            HStack{
-                if !pc.center {Link("管理隧道",destination:URL(string:"https://platform.openai.com/settings/organization/tunnels")!)}
-                Spacer()
-                Button("本机自检"){pc.launch(check:true)}.disabled(pc.active || pc.selecting || pc.roots.isEmpty)
-                Button(pc.active ? "停止共享" : pc.center ? "连接管理中心" : pc.backup ? "连接备用" : "连接 OpenAI"){
-                    if pc.active{pc.stop()}else{pc.launch(check:false)}
-                }.buttonStyle(.borderedProminent).disabled(pc.selecting || pc.roots.isEmpty || (pc.center && !pc.centerBound))
-            }.controlSize(.large)
+            Divider()
+            connectionFooter
         }.textFieldStyle(.roundedBorder)
+    }
+    private var routeSection:some View {
+        VStack(alignment:.leading,spacing:11){
+            HStack {
+                Text("连接线路").font(.headline)
+                Spacer()
+                if pc.center {
+                    Label(pc.centerBound ? "已绑定此 Mac" : "尚未绑定",systemImage:pc.centerBound ? "link" : "link.badge.plus")
+                        .foregroundStyle(.secondary).font(.callout)
+                }else if !pc.backup{
+                    Link("管理隧道",destination:URL(string:"https://platform.openai.com/settings/organization/tunnels")!)
+                        .font(.callout)
+                }
+            }
+            Picker("连接线路",selection:Binding(get:{pc.center ? 2 : (pc.backup ? 1 : 0)},set:{pc.route($0)})){
+                Text("晴山管理中心").tag(2)
+                Text("OpenAI 官方").tag(0)
+                Text("自有只读备用").tag(1)
+            }.pickerStyle(.segmented).labelsHidden()
+            GroupBox {
+                VStack(alignment:.leading,spacing:8) {
+                    if pc.center {
+                        centerFields
+                    }else if pc.backup {
+                        TextField("自有备用服务域名，不含路径",text:$pc.domain)
+                        Text("备用线路仅支持只读，不发送 OpenAI 密钥。").font(.callout).foregroundStyle(.secondary)
+                    }else{
+                        TextField("本机专用 Tunnel ID",text:$pc.tunnel)
+                        SecureField(pc.remember ? "运行密钥，已保存时可留空":"运行密钥",text:$pc.secret)
+                        HStack {
+                            Toggle("用本机钥匙串保存",isOn:$pc.remember)
+                            Spacer()
+                            Button("忘记连接信息"){pc.forget()}.buttonStyle(.link)
+                        }
+                    }
+                }.padding(6).frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
     }
     @ViewBuilder var centerFields:some View {
         if pc.centerBound {
             HStack {
-                Label(pc.boundLabel,systemImage:"link").lineLimit(1)
-                Text(pc.boundWrite ? "可申请读写" : "只读绑定").foregroundStyle(.secondary)
+                Text(pc.boundLabel).font(.headline).lineLimit(1).help(pc.boundLabel)
+                Text(pc.boundWrite ? "可申请读写" : "只读绑定").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("解除绑定"){pc.forgetCenter()}.buttonStyle(.link)
             }
-            Text(pc.origin).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-            Text("停止共享保留绑定。管理网页可随时解绑。").font(.callout).foregroundStyle(.secondary)
+            Text(pc.origin).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(pc.origin)
+            Text("绑定有效时，停止共享后再次连接无需重输配对码。").font(.callout).foregroundStyle(.secondary)
         }else{
-            TextField("私有管理地址  https://",text:$pc.origin)
+            TextField("管理中心地址，例如 https://example.com",text:$pc.origin)
             HStack {
-                SecureField("一次性配对码",text:$pc.pairCode)
+                SecureField("24 位一次性配对码",text:$pc.pairCode)
                 Button("绑定此 Mac"){pc.bindCenter()}.disabled(pc.pairCode.isEmpty || pc.origin.isEmpty)
             }
-            Text("仅在这台 Mac 的钥匙串保存绑定。").font(.callout).foregroundStyle(.secondary)
+            Text("在管理网页的「电脑文件」中生成配对码。绑定保存在本机钥匙串，完成后再选择位置并连接。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }
+    }
+    private var locationsSection:some View {
+        VStack(alignment:.leading,spacing:11){
+            HStack(spacing:12){
+                Text("访问权限").font(.headline)
+                Picker("访问权限",selection:Binding(get:{pc.effectiveWrite},set:{pc.write=$0})){
+                    Text("只读").tag(false)
+                    Text("完全读写").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width:196)
+                .disabled(pc.centerReadOnly).help("完全读写（含源码和扩展清单）")
+                Spacer()
+                if !pc.backup {Toggle("自动续期",isOn:$pc.renew)}
+            }.disabled(pc.backup)
+            Divider()
+            HStack {
+                Text("共享位置").font(.headline)
+                Text("\(pc.roots.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer()
+                Button("选择文件夹"){pc.choose(all:false)}
+                Button("一键授权整个 Mac"){pc.choose(all:true)}
+                Button("清空"){pc.clearSelection()}.disabled(pc.roots.isEmpty)
+            }
+            GroupBox{
+                if pc.roots.isEmpty {
+                    Label("尚未选择位置，当前没有共享文件。",systemImage:"folder")
+                        .foregroundStyle(.secondary).frame(maxWidth:.infinity,minHeight:52)
+                }else{
+                    VStack(spacing:0) {
+                        ForEach(Array(pc.roots.enumerated()),id:\.offset){ index,row in
+                            if index>0 {Divider()}
+                            locationRow(row)
+                        }
+                    }.padding(.horizontal,6)
+                }
+            }
+        }
+    }
+    private func locationRow(_ row:Row)->some View {
+        let path=row["path"] as? String ?? ""
+        let writable=pc.effectiveWrite && row["locked"] as? Bool != true
+        return HStack(spacing:10){
+            Image(systemName:row["volume"] as? Bool == true ? "externaldrive" : "folder").foregroundColor(tint)
+            Text(path).lineLimit(1).truncationMode(.middle).help(path)
+            Spacer()
+            Text(writable ? "读写" : "只读").font(.callout).foregroundStyle(.secondary)
+            Button{pc.removeLocation(path)} label:{
+                Image(systemName:"minus.circle").frame(width:22,height:22)
+            }.buttonStyle(.borderless).help("从本次共享移除").accessibilityLabel("移除 "+path)
+        }.padding(.vertical,4)
+    }
+    private var connectionFooter:some View {
+        VStack(alignment:.leading,spacing:9){
+            if pc.active && !pc.checking {
+                Label(pc.keep ? "关窗后继续共享，可从菜单栏停止" : "关窗停止共享，菜单栏保留",systemImage:"menubar.rectangle")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Text(pc.status).font(.callout).foregroundStyle(.secondary)
+                .lineLimit(3).textSelection(.enabled).help(pc.status)
+            HStack{
+                Text(pc.routeTitle).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                Button("本机自检"){pc.launch(check:true)}.disabled(pc.active || pc.selecting || pc.roots.isEmpty)
+                Button(pc.primaryTitle){
+                    if pc.active{pc.stop()}else{pc.launch(check:false)}
+                }.buttonStyle(.borderedProminent).disabled(pc.primaryDisabled)
+            }.controlSize(.large)
         }
     }
     var settings: some View {

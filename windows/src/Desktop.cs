@@ -17,8 +17,8 @@ using Map=System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyDescription("晴山文件连接 for Windows")]
 [assembly:AssemblyCompany("晴山")]
 [assembly:AssemblyProduct("晴山文件连接")]
-[assembly:AssemblyVersion("4.5.4.0")]
-[assembly:AssemblyFileVersion("4.5.4.0")]
+[assembly:AssemblyVersion("4.6.0.0")]
+[assembly:AssemblyFileVersion("4.6.0.0")]
 namespace Qingshan {
 internal static class Program {
     [DllImport("user32.dll")]static extern bool SetProcessDPIAware();
@@ -203,6 +203,9 @@ internal sealed partial class Dashboard:Surface {
         label.TextChanged+=(sender,args)=>tip.SetToolTip(label,label.Text);
         tip.SetToolTip(label,label.Text);
     }
+    internal static bool StartWithCenter(bool savedTunnel,bool boundCenter){
+        return boundCenter||!savedTunnel;
+    }
     void ActivateRoute(bool center){
         if(checking||connection!=null)return;
         int change=(center?0:62)-(centerMode?0:62);
@@ -270,12 +273,12 @@ internal sealed partial class Dashboard:Surface {
         };
         return option;
     }
-    internal Dashboard():base("晴山文件连接 4.5.4  ·  Windows 管理中心预览版",W,H){
+    internal Dashboard():base("晴山文件连接 4.6.0  ·  Windows",W,H){
         DoubleBuffered=true;BackColor=Pine.Paper;
         var image=Assembly.GetExecutingAssembly().GetManifestResourceStream("Mark.png");
         if(image!=null)Put(new PictureBox{BackColor=Pine.Ink,SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(image)},25,22,52,52);
         var title=L("晴山文件连接",91,14,201,42,17,true,Color.White);title.BackColor=Pine.Ink;
-        var version=L("WINDOWS    /    4.5.4    ·    预览版",93,54,219,23,8.7f,false,Color.FromArgb(186,219,203));version.BackColor=Pine.Ink;
+        var version=L("WINDOWS    /    4.6.0",93,54,219,23,8.7f,false,Color.FromArgb(186,219,203));version.BackColor=Pine.Ink;
         state=Put(new ConnectionBadge{Text="未连接",Font=new Font(Font.FontFamily,9.5f,FontStyle.Bold)},318,31,160,34);
         state.TextChanged+=(sender,args)=>tip.SetToolTip(state,state.Text);
         centerButton=Outer("晴山管理中心",24,115,145,36,()=>ActivateRoute(true),Color.White,teal);
@@ -340,7 +343,8 @@ internal sealed partial class Dashboard:Surface {
         listed.SelectedIndexChanged+=(s,e)=>removePath.Enabled=!all&&listed.SelectedIndex>=0&&connection==null&&!checking;
         FormClosing+=(s,e)=>{if(connection!=null)connection.Stop();};
         Shown+=(s,e)=>{
-            try{var pair=LocalOptions.Load();if(pair!=null){tunnel.Text=pair[0];secret.Text=pair[1];remember.Checked=true;}}
+            try{var pair=LocalOptions.Load();if(pair!=null){tunnel.Text=pair[0];secret.Text=pair[1];remember.Checked=true;
+                ActivateRoute(StartWithCenter(true,CenterSlot.Exists));}}
             catch{description.Text="无法读取已存信息，请重新输入或清除。";}
         };
         Finish();

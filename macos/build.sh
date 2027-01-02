@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "$(uname -s)" = Darwin
-version=4.5.4
+version=4.6.0
 name="晴山文件连接.app"
 target="dist/Qingshan-Mac-$version.pkg"
 mkdir -p dist

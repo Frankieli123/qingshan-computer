@@ -25,6 +25,9 @@ internal static class DashboardTests {
     }
     internal static void Capture(){
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        Check(Dashboard.StartWithCenter(false,false),"new installation");
+        Check(!Dashboard.StartWithCenter(true,false),"existing direct connection");
+        Check(Dashboard.StartWithCenter(true,true)&&Dashboard.StartWithCenter(false,true),"existing center binding");
         using(var app=new Dashboard()){
             app.Show();Application.DoEvents();
             Func<string,Button> button=(s)=>app.Controls.OfType<Button>().Single(c=>c.Text==s&&c.Visible);

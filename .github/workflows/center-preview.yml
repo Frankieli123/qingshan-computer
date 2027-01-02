@@ -21,6 +21,13 @@ jobs:
       - run: /usr/bin/python3 -IB tests/test_center.py
       - run: /usr/bin/python3 -IB macos/tests/test_home_link.py
       - run: bash macos/build.sh
+        env:
+          QS_MAC_SCREENSHOTS: ${{ runner.temp }}/qs-mac-fixtures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Mac-native-UI
+          path: ${{ runner.temp }}/qs-mac-fixtures/*.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Qingshan-Center-Mac-preview

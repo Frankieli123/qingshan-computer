@@ -10,12 +10,12 @@ for filename,marker in [('windows/installer.nsi','!define VERSION "{}"'),
                         ('windows/src/Desktop.cs','AssemblyFileVersion("{}.0")'),
                         ('macos/build.sh','version={}'),('macos/Distribution.xml','version="{}"')]:
     assert marker.format(version) in (root/filename).read_text(),filename
-params={'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'qs-contract','version':'4.5.4'}}
+params={'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'qs-contract','version':'4.6.0'}}
 calls=[dict(jsonrpc='2.0',method=m,id=i,params=p) for i,(m,p) in enumerate([('initialize',params),('tools/list',{})],1)]
 cmd=['mono',str(root/'windows/build/Test.exe'),'fixture']
 res=subprocess.run(cmd,input=''.join(json.dumps(c)+'\n' for c in calls),capture_output=True,check=True,text=True,timeout=20)
 init,listing=[json.loads(l)['result'] for l in res.stdout.splitlines()]
-assert init['serverInfo']['version']==version=='4.5.4'
+assert init['serverInfo']['version']==version=='4.6.0'
 print('PASS shared app, installer and protocol version',version)
 win={x['name']:x for x in listing['tools']}
 assert len(mac)==24 and len(win)==22 and set(mac)-set(win)=={'app_quit','app_force_quit'}
