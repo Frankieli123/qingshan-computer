@@ -7,15 +7,15 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; form-action 'none'">
 <title>晴山文件连接 · 更新中心</title>
 <link rel="stylesheet" href="update.css?v=451">
-<script defer src="update.js?v=454-1"></script>
+<script defer src="update.js?v=460-1"></script>
 </head>
 <body>
 <header><a class="brand" href="./"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="13" fill="#126754"/><circle cx="29" cy="13" r="4" fill="#ffd899"/><path d="m7 31 11-18 7 12 4-6 8 12H7" stroke-linecap="round" stroke-linejoin="round" stroke="#fff" fill="none" stroke-width="2.3"/></svg>晴山文件连接</a><nav><a href="https://github.com/Frankieli123/qingshan-computer/releases">发布记录</a><a href="https://github.com/Frankieli123/qingshan-computer">源码 ↗</a></nav></header>
 <main>
 <section class="hero">
-<div class="intro"><div id="status" role="status">已核验版本  ·  v4.5.4</div>
+<div class="intro"><div id="status" role="status">已核验版本  ·  v4.6.0</div>
 <h1>更新中心</h1>
-<p>「只读」和「完全读写」现在位于连接页上方。Windows 已支持断线自动重连。切换权限前请先停止共享。旧版检查更新失败时，可直接下载下方安装包。</p>
+<p>Mac 和 Windows 都能连接晴山管理中心。用一次性绑定码配对后，可共享选定的文件夹。也可以继续使用独立 OpenAI 隧道。</p>
 <button id="check">重新检查</button>
 </div>
 <svg class="mountains" viewBox="0 0 620 340" aria-hidden="true" preserveAspectRatio="xMaxYMax slice">
@@ -30,13 +30,14 @@
 <section aria-labelledby="download">
 <div class="line"><h2 id="download">首次安装或升级旧版</h2><span id="when"></span></div>
 <div class="platforms">
-<article id="mac"><div class="plat"><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="3" y="5" width="30" height="21" rx="3"/><path d="M4 21h28M18 26v5M12 31h12"/></svg><h3>macOS</h3></div><p>Apple 芯片和 Intel · macOS 13+</p><a class="download" href="https://github.com/Frankieli123/qingshan-computer/releases/download/v4.5.4/Qingshan-Mac-4.5.4.pkg">下载 Mac 版 · 4.5.4</a><a class="alternate" hidden>备用下载 ↗</a><details hidden><summary>文件校验值 · SHA-256</summary><code></code></details></article>
-<article id="pc"><div class="plat"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 7 32 3v30L4 29zM16 5v26M4 18h28"/></svg><h3>Windows</h3></div><p>x64 和 ARM64 · Windows 10 / 11</p><a class="download" href="https://github.com/Frankieli123/qingshan-computer/releases/download/v4.5.4/Qingshan-Windows-4.5.4-Setup.exe">下载 Windows 版 · 4.5.4</a><a class="alternate" hidden>备用下载 ↗</a><details hidden><summary>文件校验值 · SHA-256</summary><code></code></details></article>
+<article id="mac"><div class="plat"><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="3" y="5" width="30" height="21" rx="3"/><path d="M4 21h28M18 26v5M12 31h12"/></svg><h3>macOS</h3></div><p>Apple 芯片和 Intel · macOS 13+</p><a class="download" href="https://github.com/Frankieli123/qingshan-computer/releases/download/v4.6.0/Qingshan-Mac-4.6.0.pkg">下载 Mac 版 · 4.6.0</a><a class="alternate" hidden>备用下载 ↗</a><details hidden><summary>文件校验值 · SHA-256</summary><code></code></details></article>
+<article id="pc"><div class="plat"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 7 32 3v30L4 29zM16 5v26M4 18h28"/></svg><h3>Windows</h3></div><p>x64 和 ARM64 · Windows 10 / 11</p><a class="download" href="https://github.com/Frankieli123/qingshan-computer/releases/download/v4.6.0/Qingshan-Windows-4.6.0-Setup.exe">下载 Windows 版 · 4.6.0</a><a class="alternate" hidden>备用下载 ↗</a><details hidden><summary>文件校验值 · SHA-256</summary><code></code></details></article>
 </div>
 </section>
 <section class="help"><h2>升级前请先停止共享</h2><p>退出旧版，运行对应的安装包。Mac 用户请在访达按 ⌘ ⇧ G，前往 <code>~/Applications/</code>。从 4.4.1 起，打开「晴山文件连接」，名称不带版本号。</p>
-<p>如果目录里只有「晴山文件连接 3.1」，可先将它改名为「晴山文件连接」再安装新版，避免出现两个图标。首次使用通用版需要在本机填写 Tunnel ID 和运行密钥。请勿将密钥发送到网页或聊天。</p>
-<p>Mac 需本机 Python 3.9+ 和官方 tunnel-client。安装器没有发布者签名，Mac 版未经 Apple 公证。请保留系统安全检查，遇到阻止时先核对安装来源。</p></section>
+<p>如果目录里只有「晴山文件连接 3.1」，可先将它改名为「晴山文件连接」再安装新版，避免出现两个图标。</p>
+<p>使用晴山管理中心时，在管理页的「电脑文件」生成一次性绑定码，在对应电脑上填写管理地址和绑定码，选择文件夹并开启共享。使用独立 OpenAI 隧道时，在本机配置 Tunnel ID 和运行密钥。请勿在聊天中发送绑定码或运行密钥。</p>
+<p>Mac 需要 Python 3.9 或更新版本。仅独立 OpenAI 线路需要在 Mac 上另装官方 tunnel-client。安装器没有发布者签名，Mac 版未经 Apple 公证。请保留系统安全检查，遇到阻止时先核对安装来源。</p></section>
 </main>
 <footer><span>晴山文件连接</span><span>本页只查询本项目公开版本，不读取电脑文件。</span></footer>
 </body></html>
